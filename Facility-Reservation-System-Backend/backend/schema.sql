@@ -86,13 +86,8 @@ CREATE TABLE IF NOT EXISTS payments (
     -- NOTE: no FK on res_id, matching the original database exactly.
 );
 
--- ------------------------------------------------------------
--- Seed: first admin account so a fresh clone can log in.
--- *** CHANGE THIS PASSWORD IMMEDIATELY after your first login ***
--- user_name: admin   password: admin123
--- ------------------------------------------------------------
--- Role MUST be 'super admin' (not 'admin'): dashboard.js removes the
--- Users / Facility Add-ons / Payment Collection nav buttons for 'admin',
--- which made fresh installs look like navigation buttons were missing.
-INSERT IGNORE INTO users (user_fullname, user_name, password, user_type)
-VALUES ('Administrator', 'admin', 'admin123', 'super admin');
+-- Seed users: actual accounts copied from the original device database.
+-- Owner: export users table as INSERTs on the original device and paste between the markers below.
+-- Roles super admin / admin see the full sidebar; collecting officer is restricted.
+-- BEGIN SEED USERS
+-- END SEED USERS

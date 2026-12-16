@@ -41,8 +41,14 @@ choose `schema.sql` → **Go** — or from a terminal:
 mysql -u root -p < Facility-Reservation-System-Backend/backend/schema.sql
 ```
 
-This creates the `facility_reservation_db` database, all tables, and a first
-admin account: **`admin` / `admin123`** — change the password after logging in!
+This creates the `facility_reservation_db` database and all tables. The
+`users` table is seeded with the **real accounts from the original device**
+(including the Super Admin) between the `-- BEGIN SEED USERS` /
+`-- END SEED USERS` markers in `schema.sql`, so the same usernames/passwords
+work here. Log in with the Super Admin account to see the full sidebar
+(Overview, Reservations, Facilities, Facility Add-ons, Users, Payment
+Collection, History, Archive, Reports) — `admin` and `super admin` both see
+every nav button; only `collecting officer` is restricted by design.
 
 ### 3. Configure the backend `.env`
 
@@ -106,7 +112,7 @@ http://localhost:3000 → log in with `admin` / `admin123`.
 | `Table 'facility_reservation_db.xxx' doesn't exist` | You didn't import `schema.sql` (step 2). Import it again. |
 | Login page loads but login fails | Backend not running, or wrong credentials. Backend must be on port 3001 **before** logging in. |
 | Frontend blank / pages 404 | Frontend terminal/server not running on port 3000. |
-| Sidebar nav buttons missing (Users / Add-ons / Payment) | You logged in as role `admin` — those buttons are hidden for that role by design. The seeded `admin` account is now `super admin`. On an already-imported database run: `UPDATE users SET user_type='super admin' WHERE user_name='admin';` then log out and log back in. |
+| Sidebar nav buttons missing (Users / Add-ons / Payment) | Old clones hid those buttons for the `admin` role. Update with `git pull`, restart the frontend, hard-refresh (`Ctrl+F5`), and **log out + log back in** (the old role is cached in `localStorage`). `admin`/`super admin` now see the full sidebar; only `collecting officer` is restricted. On an already-imported database you can also run: `UPDATE users SET user_type='super admin' WHERE user_name='admin';` |
 | No sidebar at all on a phone/small window | The sidebar is off-canvas below 1024px — tap the ☰ button (top-left) to open it. |
 | Receipt/Report **preview** popup blank or PDF button fails | Allow popups for `localhost:3000` in your browser. Chart.js, FullCalendar, and the PDF library are vendored in `js/vendor/`, so no internet is needed — but Google Fonts will fall back to a system font offline (cosmetic only). |
 | Everything empty when opened from another device by IP | Frontend now builds API calls from the page hostname (`window.location.hostname:3001`), so open it as `http://<server-ip>:3000` and make sure ports 3000/3001 are allowed through the server's firewall. Always open via `http://localhost:3000` — **not** by double-clicking the `.html` files (`file://` breaks the JS modules). |

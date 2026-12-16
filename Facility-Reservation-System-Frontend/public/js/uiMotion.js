@@ -196,6 +196,12 @@
 
   async function initSoftPage(file) {
     if (file === 'dashboard.html') await ensureDashboardLibs();
+    /* Receipt preview (window.LguReceipt) must exist on every page —
+       soft nav does not re-run classic <script> tags from the fetched
+       page, so load it explicitly if the entry page did not have it. */
+    if (!window.LguReceipt) {
+      await ensureScript('/js/receiptLetter.js', function () { return !!window.LguReceipt; });
+    }
     var dash = await import('/js/dashboard.js');
     if (dash && typeof dash.initPage === 'function') await dash.initPage();
     var conf = SOFT_PAGE_MODULES[file];

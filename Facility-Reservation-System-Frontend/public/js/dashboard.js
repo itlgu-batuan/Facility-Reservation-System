@@ -165,11 +165,12 @@ export async function initPage() {
     welcomeEl.textContent = getGreeting(name);
   }
 
-  if (role === 'admin') {
-    document.getElementById('usersMenu')?.remove();
-    document.getElementById('facilityAddonsMenu')?.remove();
-    document.getElementById('paymentMenu')?.remove();
-  }
+  // 'admin' and 'super admin' both see the FULL sidebar navigation
+  // (Overview, Reservations, Facilities, Facility Add-ons, Users,
+  // Payment Collection, History, Archive, Reports). Previously 'admin'
+  // had Users / Facility Add-ons / Payment Collection removed here,
+  // which made fresh clones look like nav buttons were missing.
+  // Only 'collecting officer' is restricted (see below).
 
   if (role === 'collecting officer') {
     document.getElementById('usersMenu')?.remove();
