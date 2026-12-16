@@ -88,7 +88,7 @@ CREATE TABLE IF NOT EXISTS payments (
 
 -- Seed users: actual accounts copied from the original device database.
 -- Owner: export users table as INSERTs on the original device and paste between the markers below.
--- All roles see the full sidebar navigation.
+-- Sidebar by role: super admin.full; admin limited; collecting officer restricted.
 -- BEGIN SEED USERS
 -- END SEED USERS
 

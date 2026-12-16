@@ -45,12 +45,17 @@ This creates the `facility_reservation_db` database and all tables. The
 `users` table is seeded with the **real accounts from the original device**
 (including the Super Admin) between the `-- BEGIN SEED USERS` /
 `-- END SEED USERS` markers in `schema.sql`, so the same usernames/passwords
-work here. Log in with the Super Admin account to see the full sidebar
-(Overview, Reservations, Facilities, Facility Add-ons, Users, Payment
-Collection, History, Archive, Reports) — `admin` and `super admin` both see
-every nav button — every role sees the full sidebar. The schema also seeds
-this device's facilities (Municipal Gymnasium) and add-on (chairs), so the
-Facilities page is not empty on a fresh clone.
+work here. Sidebar access differs by role — Admin is **limited**, Super
+Admin is full:
+- **Super Admin:** Overview, Reservations, Facilities, Facility Add-ons,
+  Users, Payment Collection, History, Archive, Reports (all 9)
+- **Admin:** Overview, Reservations, Facilities, History, Archive, Reports
+  (6 — no Facility Add-ons, Users, or Payment Collection, and those pages
+  refuse direct URL access too)
+- **Collecting Officer:** Overview, Payment Collection, History, Archive
+
+The schema also seeds this device's facilities (Municipal Gymnasium) and
+add-on (chairs), so the Facilities page is not empty on a fresh clone.
 
 ### 3. Configure the backend `.env`
 
@@ -114,7 +119,7 @@ http://localhost:3000 → log in with `admin` / `admin123`.
 | `Table 'facility_reservation_db.xxx' doesn't exist` | You didn't import `schema.sql` (step 2). Import it again. |
 | Login page loads but login fails | Backend not running, or wrong credentials. Backend must be on port 3001 **before** logging in. |
 | Frontend blank / pages 404 | Frontend terminal/server not running on port 3000. |
-| Sidebar nav buttons missing (Users / Add-ons / Payment / Facilities) | Old clones hid those buttons per role (`admin`, then `collecting officer`). Update with `git pull`, restart the frontend, hard-refresh (`Ctrl+F5`), and **log out + log back in** (the old role is cached in `localStorage`). All roles now see the full sidebar. On an already-imported database you can also run: `UPDATE users SET user_type='super admin' WHERE user_name='admin';` |
+| Sidebar nav buttons missing (Users / Add-ons / Payment / Facilities) | Check your role first — this is by design: **Admin** sees only Overview, Reservations, Facilities, History, Archive, Reports; **Super Admin** sees all 9; **Collecting Officer** sees Overview, Payment Collection, History, Archive. If your role should see more, fix `user_type` in the database (Users page as Super Admin, or SQL: `UPDATE users SET user_type='Super Admin' WHERE user_name='<you>';`), then **log out + log back in** (role is cached in `localStorage`) after `git pull` + browser hard-refresh (`Ctrl+F5`). |
 | Facilities page empty / facility dropdown empty | The database was imported from an old `schema.sql` with no facility rows. Re-run the updated `schema.sql` (it seeds Municipal Gymnasium via `INSERT IGNORE`, safe on an existing database), or add the facility manually on the Facilities page. |
 | No sidebar at all on a phone/small window | The sidebar is off-canvas below 1024px — tap the ☰ button (top-left) to open it. |
 | Receipt/Report **preview** popup blank or PDF button fails | Allow popups for `localhost:3000` in your browser. Chart.js, FullCalendar, and the PDF library are vendored in `js/vendor/`, so no internet is needed — but Google Fonts will fall back to a system font offline (cosmetic only). |

@@ -165,14 +165,41 @@ export async function initPage() {
     welcomeEl.textContent = getGreeting(name);
   }
 
-  // EVERY role sees the FULL sidebar navigation (Overview, Reservations,
-  // Facilities, Facility Add-ons, Users, Payment Collection, History,
-  // Archive, Reports). Previously this code removed buttons per role —
-  // 'admin' lost Users/Add-ons/Payment and 'collecting officer' lost
-  // Users/Add-ons/Reservations/Facilities/Reports — which made fresh
-  // clones look like nav buttons (e.g. Facilities) were missing.
-  // Page-level gates still apply where needed (e.g. Reports shows an
-  // access-denied notice for non-admin roles).
+  // Sidebar access by role — Admin is LIMITED, Super Admin is full:
+  //   super admin:         Overview, Reservations, Facilities, Facility
+  //                        Add-ons, Users, Payment Collection, History,
+  //                        Archive, Reports (all 9)
+  //   admin:               Overview, Reservations, Facilities, History,
+  //                        Archive, Reports (6) — NO Facility Add-ons,
+  //                        Users, or Payment Collection
+  //   collecting officer:  Overview, Payment Collection, History, Archive
+  // Unknown/no role keeps the default markup (login gate handles entry).
+  const hiddenMenusByRole = {
+    'admin': ['usersMenu', 'facilityAddonsMenu', 'paymentMenu'],
+    'collecting officer': ['usersMenu', 'facilityAddonsMenu', 'reservationsMenu', 'facilitiesMenu', 'reportsMenu'],
+  };
+  (hiddenMenusByRole[role] || []).forEach((id) => document.getElementById(id)?.remove());
+
+  // Page-level gate: hiding the button alone is not enough — block direct
+  // URL / soft-nav entry to pages the role may not use, and send the user
+  // to their home page instead of loading the restricted page's init code.
+  const pageAccessByRole = {
+    // page: roles allowed to open it
+    'users': ['super admin'],
+    'facility-addons': ['super admin'],
+    'payment-collection': ['super admin', 'collecting officer'],
+    'reservations': ['super admin', 'admin'],
+    'facilities': ['super admin', 'admin'],
+    // 'reports' is intentionally not redirected: reports.js already shows
+    // its access-denied notice for non-admin roles.
+  };
+  const currentPage = document.body.dataset.page;
+  const allowedRoles = pageAccessByRole[currentPage];
+  if (allowedRoles && role && !allowedRoles.includes(role)) {
+    showToast(`Access denied: the ${currentPage} page is not available for your role.`, 'error');
+    window.location.href = role === 'collecting officer' ? 'payment-collection.html' : 'dashboard.html';
+    return;
+  }
 
   if (role === 'collecting officer') {
 
