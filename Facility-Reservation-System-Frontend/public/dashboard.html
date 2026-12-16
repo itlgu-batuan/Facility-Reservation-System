@@ -1,0 +1,269 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <script>try{var t=localStorage.getItem('fyp-theme')||(window.matchMedia('(prefers-color-scheme: dark)').matches?'dark':'light');document.documentElement.setAttribute('data-theme',t);document.documentElement.style.backgroundColor=t==='dark'?'#0a1120':'#eef2f5';}catch(e){document.documentElement.setAttribute('data-theme','light');document.documentElement.style.backgroundColor='#eef2f5';}</script>
+    <title>Dashboard — LGU Batuan Facility Reservation</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+    <script src="./js/tailwind-cdn.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
+    <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/fullcalendar@6.1.15/index.global.min.css">
+    <link rel="stylesheet" href="./css/styles.css">
+    <link rel="stylesheet" href="./css/ui-theme.css">
+    <script defer src="https://cdn.jsdelivr.net/npm/fullcalendar@6.1.15/index.global.min.js"></script>
+    <script type="module" defer src="js/dashboard.js"></script>
+    <script src="./js/uiMotion.js"></script>
+    <script src="./js/receiptLetter.js"></script>
+  </head>
+  <body class="dashboard-body text-slate-900" data-page="dashboard">
+    <div id="appShell" class="dashboard-shell">
+      <div class="flex min-h-screen">
+        <div class="sidebar-backdrop fixed inset-0 z-30 bg-slate-950/50 backdrop-blur-[2px] lg:hidden" id="sidebarBackdrop"></div>
+
+        <aside id="sidebar" class="sidebar-panel fixed inset-y-0 left-0 z-40 w-72 -translate-x-full border-r border-slate-200 bg-white shadow-2xl transition-transform duration-200 lg:static lg:z-auto lg:translate-x-0 lg:shadow-none">
+          <div class="flex h-full flex-col">
+            <div class="border-b border-slate-200 px-5 py-5">
+              <div class="flex items-center gap-3.5">
+                <img
+                  src="image/LGU BATUAN LOGO OFFICIAL.png"
+                  alt="LGU Batuan Logo"
+                  class="h-12 w-12 shrink-0 rounded-full object-cover shadow-sm border border-slate-200"
+                >
+                <div class="min-w-0">
+                  <p class="text-[11px] font-bold uppercase tracking-[0.2em] text-emerald-700">LGU Batuan</p>
+                  <h1 class="truncate text-lg font-extrabold tracking-tight text-slate-900">Facility System</h1>
+                </div>
+              </div>
+            </div>
+
+            <nav class="flex-1 overflow-y-auto px-4 py-5">
+              <p class="px-3 pb-2.5 text-[11px] font-bold uppercase tracking-[0.2em] text-slate-400">Navigation</p>
+              <div class="space-y-1.5">
+                <a href="dashboard.html" data-nav-link="dashboard" class="nav-button is-active flex w-full items-center gap-3 rounded-xl border border-transparent px-3.5 py-2.5 text-left text-sm font-semibold">
+                  <span class="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-blue-50 text-blue-600">
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" class="h-4 w-4"><path d="M3 3h7v7H3z"></path><path d="M14 3h7v4h-7z"></path><path d="M14 10h7v11h-7z"></path><path d="M3 14h7v7H3z"></path></svg>
+                  </span>
+                  <span>Overview</span>
+                </a>
+
+                <a id="reservationsMenu" href="reservations.html" data-nav-link="reservations" class="nav-button flex w-full items-center gap-3 rounded-xl border border-transparent px-3.5 py-2.5 text-left text-sm font-semibold">
+                  <span class="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-sky-50 text-sky-600">
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" class="h-4 w-4"><path d="M8 2v4M16 2v4"></path><rect x="3" y="4" width="18" height="18" rx="2"></rect><path d="M3 10h18"></path></svg>
+                  </span>
+                  <span>Reservations</span>
+                </a>
+
+                <a id="facilitiesMenu" href="facilities.html" data-nav-link="facilities" class="nav-button flex w-full items-center gap-3 rounded-xl border border-transparent px-3.5 py-2.5 text-left text-sm font-semibold">
+                  <span class="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-emerald-50 text-emerald-600">
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" class="h-4 w-4"><path d="M3 21h18"></path><path d="M5 21V7l7-4 7 4v14"></path><path d="M9 21v-8h6v8"></path></svg>
+                  </span>
+                  <span>Facilities</span>
+                </a>
+
+                <a id="facilityAddonsMenu" href="facility-addons.html" data-nav-link="facility-addons" class="nav-button flex w-full items-center gap-3 rounded-xl border border-transparent px-3.5 py-2.5 text-left text-sm font-semibold">
+                  <span class="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-amber-50 text-amber-600">
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" class="h-4 w-4"><path d="M12 2v20"></path><path d="M2 12h20"></path><path d="M5 5l14 14"></path><path d="M19 5 5 19"></path></svg>
+                  </span>
+                  <span>Facility Add-ons</span>
+                </a>
+
+                <a id="usersMenu" href="users.html" data-nav-link="users" class="nav-button flex w-full items-center gap-3 rounded-xl border border-transparent px-3.5 py-2.5 text-left text-sm font-semibold">
+                  <span class="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-violet-50 text-violet-600">
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" class="h-4 w-4"><path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"></path><circle cx="9" cy="7" r="4"></circle><path d="M23 21v-2a4 4 0 0 0-3-3.87"></path><path d="M16 3.13a4 4 0 0 1 0 7.75"></path></svg>
+                  </span>
+                  <span>Users</span>
+                </a>
+
+                <a id="paymentMenu" href="payment-collection.html" data-nav-link="payment-collection" class="nav-button flex w-full items-center gap-3 rounded-xl border border-transparent px-3.5 py-2.5 text-left text-sm font-semibold">
+                  <span class="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-teal-50 text-teal-600">
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" class="h-4 w-4"><rect x="3" y="5" width="18" height="14" rx="2"></rect><path d="M3 10h18"></path><path d="M7 15h4"></path></svg>
+                  </span>
+                  <span>Payment Collection</span>
+                </a>
+
+                <a href="history.html" data-nav-link="history" class="nav-button flex w-full items-center gap-3 rounded-xl border border-transparent px-3.5 py-2.5 text-left text-sm font-semibold">
+                  <span class="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-slate-100 text-slate-600">
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" class="h-4 w-4"><circle cx="12" cy="12" r="9"></circle><polyline points="12 7 12 12 15 14"></polyline></svg>
+                  </span>
+                  <span>History</span>
+                </a>
+                <a id="archiveMenu" href="archive.html" data-nav-link="archive" class="nav-button flex w-full items-center gap-3 rounded-xl border border-transparent px-3.5 py-2.5 text-left text-sm font-semibold">
+                  <span class="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-amber-50 text-amber-600"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" class="h-4 w-4"><path d="M21 8v13H3V8"></path><path d="M1 3h22v5H1z"></path><path d="M10 12h4"></path></svg></span>
+                  <span>Archive</span>
+                </a>
+                <a id="reportsMenu" href="reports.html" data-nav-link="reports" class="nav-button flex w-full items-center gap-3 rounded-xl border border-transparent px-3.5 py-2.5 text-left text-sm font-semibold">
+                  <span class="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-blue-50 text-blue-600"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" class="h-4 w-4"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"></path><path d="M14 2v6h6"></path><path d="M16 13H8"></path><path d="M16 17H8"></path><path d="M10 9H8"></path></svg></span>
+                  <span>Reports</span>
+                </a>
+              </div>
+            </nav>
+
+            <div class="border-t border-slate-200 p-5">
+              <div class="rounded-2xl border border-slate-200/80 bg-slate-50 p-3.5">
+                <div class="flex items-center gap-3">
+                  <div id="userInitials" class="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-blue-600 text-sm font-bold text-white shadow-sm">
+                    SA
+                  </div>
+                  <div class="min-w-0">
+                    <p id="userNameLabel" class="truncate text-sm font-bold text-slate-900">System Administrator</p>
+                    <p id="userRoleLabel" class="truncate text-xs font-semibold text-slate-500">Super Admin</p>
+                  </div>
+                </div>
+              </div>
+            </div>
+          </div>
+        </aside>
+
+        <div class="min-w-0 flex-1">
+          <header class="sticky top-0 z-20 border-b border-slate-200 bg-white/90 backdrop-blur-xl">
+            <div class="flex items-center justify-between gap-4 px-4 py-3.5 sm:px-6 lg:px-8">
+              <div class="flex items-center gap-3">
+                <button id="sidebarToggle" class="inline-flex h-10 w-10 items-center justify-center rounded-xl border border-slate-200 bg-white text-slate-700 shadow-sm transition hover:bg-slate-50 lg:hidden" aria-label="Open navigation">
+                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" class="h-5 w-5"><path d="M4 6h16"></path><path d="M4 12h16"></path><path d="M4 18h16"></path></svg>
+                </button>
+                <div>
+                  <h2 id="pageTitle" class="text-xl font-extrabold tracking-tight text-slate-900 sm:text-2xl">Dashboard Overview</h2>
+                  <p id="welcomeText" class="text-xs font-medium text-slate-500 sm:text-sm">Welcome back</p>
+                </div>
+              </div>
+
+              <div class="hidden items-center gap-2.5 rounded-xl border border-slate-200 bg-slate-50 px-3.5 py-2 sm:flex">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" class="h-4 w-4 text-slate-400"><path d="M8 2v4M16 2v4"></path><rect x="3" y="4" width="18" height="18" rx="2"></rect><path d="M3 10h18"></path></svg>
+                <span id="currentDate" class="text-xs font-semibold text-slate-700">May 25, 2026</span>
+              </div>
+            </div>
+          </header>
+
+          <main class="space-y-6 px-4 py-6 sm:px-6 lg:px-8 lg:py-7">
+            <!-- Top KPI Strip -->
+            <section class="grid gap-4 sm:grid-cols-2 xl:grid-cols-3">
+              <article class="metric-card glass-card soft-shadow rounded-2xl border border-slate-200 p-5">
+                <div class="flex items-start justify-between gap-4">
+                  <div>
+                    <p class="text-xs font-bold uppercase tracking-[0.16em] text-slate-400">Today's Schedule</p>
+                    <p id="todaySchedule" class="mt-2 text-3xl font-extrabold tracking-tight text-slate-900">0</p>
+                    <p class="mt-1.5 text-xs font-medium text-slate-500">Reservations scheduled for today</p>
+                  </div>
+                  <div class="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-blue-50 text-blue-600 ring-1 ring-inset ring-blue-100">
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" class="h-5 w-5"><path d="M8 2v4M16 2v4"></path><rect x="3" y="4" width="18" height="18" rx="2"></rect><path d="M3 10h18"></path></svg>
+                  </div>
+                </div>
+              </article>
+
+              <article
+                id="pendingRequestsCard"
+                class="metric-card is-interactive glass-card soft-shadow cursor-pointer rounded-2xl border border-slate-200 p-5"
+                title="Click to review pending reservations"
+              >
+                <div class="flex items-start justify-between gap-4">
+                  <div>
+                    <p class="text-xs font-bold uppercase tracking-[0.16em] text-slate-400">Pending Reservations</p>
+                    <p id="pendingCount" class="mt-2 text-3xl font-extrabold tracking-tight text-slate-900">0</p>
+                    <p class="mt-1.5 inline-flex items-center gap-1 text-xs font-semibold text-amber-600">
+                      <span>Waiting for review</span>
+                      <span aria-hidden="true">→</span>
+                    </p>
+                  </div>
+                  <div class="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-amber-50 text-amber-600 ring-1 ring-inset ring-amber-100">
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" class="h-5 w-5"><circle cx="12" cy="12" r="10"></circle><path d="M12 6v6l4 2"></path></svg>
+                  </div>
+                </div>
+              </article>
+
+              <article id="quickActionsCard" class="metric-card glass-card soft-shadow rounded-2xl border border-slate-200 p-5 sm:col-span-2 xl:col-span-1">
+                <p class="text-xs font-bold uppercase tracking-[0.16em] text-slate-400">Quick Actions</p>
+                <p id="quickActionsSubtitle" class="mt-1.5 text-sm font-semibold text-slate-700">Jump straight to core workflows</p>
+                <div id="quickActionsBtns" class="mt-4 flex flex-wrap gap-2">
+                  <a href="#recentConfirmedSection" data-quick-action="recent-confirmed" class="inline-flex items-center gap-1.5 rounded-xl bg-blue-600 px-3.5 py-2 text-xs font-semibold text-white shadow-sm transition hover:bg-blue-700">
+                    <span>Recent Confirmed Reservations</span>
+                  </a>
+                </div>
+              </article>
+            </section>
+
+            <!-- Calendar Section -->
+            <section class="content-card glass-card soft-shadow rounded-2xl border border-slate-200 p-5 sm:p-6">
+              <div class="mb-4 flex flex-wrap items-center justify-between gap-3">
+                <div>
+                  <h3 class="text-lg font-extrabold tracking-tight text-slate-900">Monthly Reservation Calendar</h3>
+                  <p class="text-xs font-medium text-slate-500">Click any date to inspect scheduled reservations.</p>
+                </div>
+                <div class="flex flex-wrap items-center gap-2 text-xs font-semibold">
+                  <span class="inline-flex items-center gap-1.5 rounded-full bg-emerald-50 px-3 py-1 text-emerald-700 ring-1 ring-inset ring-emerald-200"><span class="h-2 w-2 rounded-full bg-emerald-500"></span>Confirmed</span>
+                  <span class="inline-flex items-center gap-1.5 rounded-full bg-amber-50 px-3 py-1 text-amber-700 ring-1 ring-inset ring-amber-200"><span class="h-2 w-2 rounded-full bg-amber-500"></span>Pending</span>
+                  <span class="inline-flex items-center gap-1.5 rounded-full bg-rose-50 px-3 py-1 text-rose-700 ring-1 ring-inset ring-rose-200"><span class="h-2 w-2 rounded-full bg-rose-500"></span>Cancelled</span>
+                </div>
+              </div>
+
+              <div
+                id="overviewCalendar"
+                class="overflow-hidden rounded-xl border border-slate-200 bg-white p-3"
+                style="--fc-page-bg-color: transparent; --fc-neutral-bg-color: #f8fafc; --fc-border-color: #e2e8f0; --fc-today-bg-color: rgba(5, 150, 105, 0.06); --fc-list-event-hover-bg-color: #ecfdf5; --fc-event-border-color: transparent; --fc-event-bg-color: #059669; min-height: 360px;"
+              ></div>
+            </section>
+
+            <!-- Recent Confirmed Reservations -->
+            <section id="recentConfirmedSection" class="table-card glass-card soft-shadow overflow-hidden rounded-2xl border border-slate-200 scroll-mt-24">
+              <div class="flex flex-wrap items-center justify-between gap-3 border-b border-slate-200 px-5 py-4 sm:px-6">
+                <div>
+                  <h3 class="text-base font-extrabold tracking-tight text-slate-900 sm:text-lg">Recent Confirmed Reservations</h3>
+                  <p class="text-xs font-medium text-slate-500">Latest confirmed facility bookings</p>
+                </div>
+                <a id="recentConfirmedViewAll" href="reservations.html" class="inline-flex items-center gap-1 rounded-xl border border-slate-200 bg-white px-3 py-1.5 text-xs font-semibold text-slate-700 transition hover:bg-slate-50">
+                  <span>View all</span>
+                  <span aria-hidden="true">→</span>
+                </a>
+              </div>
+
+              <div class="overflow-x-auto">
+                <table class="min-w-full divide-y divide-slate-200">
+                  <thead class="bg-slate-50">
+                    <tr>
+                      <th class="px-5 py-3 text-left text-xs font-bold uppercase tracking-[0.14em] text-slate-500">Full Name</th>
+                      <th class="px-5 py-3 text-left text-xs font-bold uppercase tracking-[0.14em] text-slate-500">Facility</th>
+                      <th class="px-5 py-3 text-left text-xs font-bold uppercase tracking-[0.14em] text-slate-500">Date of Use</th>
+                      <th class="px-5 py-3 text-left text-xs font-bold uppercase tracking-[0.14em] text-slate-500">Status</th>
+                      <th class="px-5 py-3 text-left text-xs font-bold uppercase tracking-[0.14em] text-slate-500">Receipt</th>
+                    </tr>
+                  </thead>
+                  <tbody id="recentConfirmedTableBody" class="divide-y divide-slate-100 bg-white">
+                    <tr>
+                      <td colspan="5" class="py-10 text-center text-sm text-slate-500">Loading...</td>
+                    </tr>
+                  </tbody>
+                </table>
+              </div>
+            </section>
+          </main>
+        </div>
+      </div>
+    </div>
+
+    <div id="dateReservationsModal" class="fixed inset-0 z-50 flex items-center justify-center px-4 py-6 opacity-0 invisible pointer-events-none transition duration-200 ease-out">
+      <button id="dateReservationsBackdrop" type="button" class="absolute inset-0 bg-slate-950/55 backdrop-blur-sm" aria-label="Close reservation details"></button>
+      <section id="dateReservationsPanel" role="dialog" aria-modal="true" aria-labelledby="dateReservationsTitle" class="relative z-10 w-full max-w-3xl translate-y-4 scale-95 rounded-2xl border border-slate-200 bg-white p-5 shadow-2xl transition duration-200 ease-out sm:p-6">
+        <div class="flex items-start justify-between gap-4">
+          <div>
+            <p class="text-xs font-bold uppercase tracking-[0.22em] text-blue-600">Selected Date</p>
+            <h3 id="dateReservationsTitle" class="mt-1 text-xl font-extrabold tracking-tight text-slate-900">Reservations</h3>
+            <p id="dateReservationsSubtitle" class="mt-1 text-sm text-slate-500">No date selected.</p>
+          </div>
+          <button id="closeDateReservationsModal" type="button" class="inline-flex h-10 w-10 items-center justify-center rounded-xl border border-slate-200 bg-slate-50 text-slate-600 transition hover:bg-slate-100 hover:text-slate-900" aria-label="Close">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" class="h-5 w-5"><path d="M18 6 6 18"></path><path d="m6 6 12 12"></path></svg>
+          </button>
+        </div>
+
+        <div class="mt-5 rounded-xl border border-slate-200 bg-slate-50 p-4 sm:p-5">
+          <div class="mb-4 flex items-center justify-between gap-3">
+            <p class="text-sm font-semibold text-slate-700">Reservations on this date</p>
+            <span id="dateReservationsCount" class="rounded-full bg-white px-3 py-1 text-xs font-bold text-slate-600 shadow-sm">0 reservations</span>
+          </div>
+          <div id="dateReservationsList" class="grid gap-3"></div>
+        </div>
+      </section>
+    </div>
+  </body>
+</html>

@@ -1,0 +1,108 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <script>try{var t=localStorage.getItem('fyp-theme')||(window.matchMedia('(prefers-color-scheme: dark)').matches?'dark':'light');document.documentElement.setAttribute('data-theme',t);document.documentElement.style.backgroundColor=t==='dark'?'#0a1120':'#eef2f5';}catch(e){document.documentElement.setAttribute('data-theme','light');document.documentElement.style.backgroundColor='#eef2f5';}</script>
+    <title>Login — LGU Batuan Facility Reservation</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+    <link href="./css/styles.css" rel="stylesheet">
+    <link href="./css/ui-theme.css" rel="stylesheet">
+  </head>
+  <body class="auth-body splash-active">
+    <div class="login-splash" aria-hidden="true">
+      <div class="login-splash__inner">
+        <div class="login-splash__seal">
+          <span class="login-splash__ring"></span>
+          <span class="login-splash__ring login-splash__ring--delay"></span>
+          <img src="./image/LGU BATUAN LOGO OFFICIAL.png" alt="">
+        </div>
+        <p class="login-splash__kicker">Municipality of Batuan</p>
+        <p class="login-splash__title">Facility Reservation System</p>
+        <div class="login-splash__bar"><span></span></div>
+      </div>
+    </div>
+    <main class="auth-page login-page">
+      <div class="auth-overlay"></div>
+
+      <section class="auth-shell login-shell">
+        <div class="auth-brand">
+          <div class="brand-badge">
+            <img src="./image/LGU BATUAN LOGO OFFICIAL.png" alt="LGU Batuan Official Logo">
+            <div class="brand-badge-text">
+              <span class="brand-badge-title">Municipality of Batuan</span>
+              <span class="brand-badge-sub">Local Government Unit</span>
+            </div>
+          </div>
+
+          <div>
+            <p class="brand-kicker">Facility Reservation System</p>
+            <h1>Facility Reservation System</h1>
+          </div>
+
+          <p class="brand-copy">
+            Sign in to coordinate venue schedules, prevent booking conflicts, process facility add-ons, and issue official payment receipts.
+          </p>
+
+          <div class="brand-highlights">
+            <span class="brand-chip">Schedule &amp; Conflict Check</span>
+            <span class="brand-chip">Official Receipt Printing</span>
+            <span class="brand-chip">Role-Based Access</span>
+          </div>
+        </div>
+
+        <div class="auth-card">
+          <div class="auth-card__header">
+            <h2>Sign in</h2>
+            <p>Enter your credentials to access the portal.</p>
+          </div>
+
+          <form id="loginForm" class="auth-form" novalidate>
+            <div class="field-row">
+              <label for="user_name">Username</label>
+              <input
+                id="user_name"
+                name="user_name"
+                type="text"
+                placeholder="Enter your username"
+                autocomplete="username"
+                required
+              >
+            </div>
+
+            <div class="field-row password-field">
+              <label for="password">Password</label>
+              <div class="password-wrap">
+                <input
+                  id="password"
+                  name="password"
+                  type="password"
+                  placeholder="Enter your password"
+                  autocomplete="current-password"
+                  required
+                >
+                <button
+                  type="button"
+                  class="toggle-password"
+                  id="togglePassword"
+                  aria-label="Show password"
+                >Show</button>
+              </div>
+            </div>
+
+            <p id="loginMessage" class="form-message" aria-live="polite"></p>
+
+            <button type="submit" id="loginSubmitBtn" class="signup-button login-button">
+              Sign in to Dashboard
+            </button>
+          </form>
+        </div>
+      </section>
+    </main>
+
+    <script src="./js/uiMotion.js"></script>
+    <script src="./js/script.js"></script>
+  </body>
+</html>

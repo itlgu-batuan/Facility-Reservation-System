@@ -1,0 +1,642 @@
+const express = require('express');
+const router = express.Router();
+const db = require('../config/db');
+
+// ===============================
+// DATE & TIME HELPERS
+// ===============================
+function normalizeDate(dateStr) {
+  if (!dateStr) return null;
+
+  if (/^\d{4}-\d{2}-\d{2}$/.test(dateStr)) {
+    return dateStr;
+  }
+
+  const d = new Date(dateStr);
+  const year = d.getFullYear();
+  const month = String(d.getMonth() + 1).padStart(2, '0');
+  const day = String(d.getDate()).padStart(2, '0');
+
+  return `${year}-${month}-${day}`;
+}
+
+function normalizeTime(timeStr) {
+  if (!timeStr) return null;
+  const trimmed = String(timeStr).trim();
+  if (/^\d{2}:\d{2}$/.test(trimmed)) return `${trimmed}:00`;
+  if (/^\d{2}:\d{2}:\d{2}$/.test(trimmed)) return trimmed;
+  return trimmed;
+}
+
+function formatTimeLabel(timeStr) {
+  if (!timeStr) return '';
+  const [hStr, mStr] = String(timeStr).split(':');
+  const h = Number(hStr);
+  const m = mStr || '00';
+  if (Number.isNaN(h)) return String(timeStr);
+  const period = h >= 12 ? 'PM' : 'AM';
+  const hour12 = h % 12 || 12;
+  return `${hour12}:${m} ${period}`;
+}
+
+function isInactiveStatus(status) {
+  const normalized = String(status || '').trim().toLowerCase();
+  return normalized === 'cancelled' || normalized === 'canceled' || normalized === 'rejected';
+}
+
+function todayISO() {
+  const d = new Date();
+  const y = d.getFullYear();
+  const m = String(d.getMonth() + 1).padStart(2, '0');
+  const day = String(d.getDate()).padStart(2, '0');
+  return `${y}-${m}-${day}`;
+}
+
+function validateReservationInput(body) {
+  const cleanContact = String(body.contact || '').trim();
+  if (!/^09\d{9}$/.test(cleanContact)) {
+    return 'Contact number must be exactly 11 digits and start with 09 (numbers only, no letters or special characters).';
+  }
+  if (!String(body.purpose || '').trim()) {
+    return 'Purpose is required. Please describe the purpose of the reservation.';
+  }
+  const startDate = normalizeDate(body.date_of_use);
+  const endDate = normalizeDate(body.end_date_of_use) || startDate;
+  const today = todayISO();
+  if (!startDate) return 'Please select the start date of use.';
+  if (startDate < today) return 'You cannot book a past date. Please choose today or a future date.';
+  if (endDate < today) return 'You cannot book a past date. Please choose today or a future date.';
+  if (endDate < startDate) return 'End date cannot be earlier than the start date.';
+  return '';
+}
+
+function rangesOverlap(aStart, aEnd, bStart, bEnd) {
+  return aStart <= bEnd && bStart <= aEnd;
+}
+
+async function findConflictingReservations({ facility, dateOfUse, endDateOfUse, startTime, endTime, excludeId = null }) {
+  const rangeEnd = endDateOfUse || dateOfUse;
+  // Legacy rows have no end_date_of_use column value; treat them as single-day.
+  // Range overlap is enforced in JS below so mixed legacy data stays correct.
+  const params = [facility, rangeEnd, dateOfUse];
+  let excludeClause = '';
+
+  if (excludeId !== null && excludeId !== undefined) {
+    excludeClause = 'AND res_id != ?';
+    params.push(excludeId);
+  }
+
+  const [rows] = await db.query(
+    `
+      SELECT
+        res_id,
+        res_fullname,
+        DATE_FORMAT(date_of_use, '%Y-%m-%d') AS date_of_use,
+        DATE_FORMAT(COALESCE(end_date, date_of_use), '%Y-%m-%d') AS end_date_of_use,
+        start_time,
+        end_time,
+        status,
+        control_number
+      FROM reservations
+      WHERE LOWER(TRIM(res_facility)) = LOWER(TRIM(?))
+        AND date_of_use <= ?
+        AND COALESCE(end_date, date_of_use) >= ?
+        AND LOWER(TRIM(COALESCE(status, ''))) NOT IN ('cancelled', 'canceled', 'rejected')
+        ${excludeClause}
+      ORDER BY date_of_use ASC, start_time ASC
+    `,
+    params
+  );
+
+  return rows.filter((r) => {
+    const rStart = r.date_of_use;
+    const rEnd = r.end_date_of_use || r.date_of_use;
+    if (!rangesOverlap(dateOfUse, rangeEnd, rStart, rEnd)) return false;
+    // The daily time window applies on each booked day, so conflict
+    // requires both a date-range overlap and a time-window overlap.
+    return String(r.start_time).slice(0, 8) < String(endTime).slice(0, 8) &&
+      String(r.end_time).slice(0, 8) > String(startTime).slice(0, 8);
+  });
+}
+
+function buildConflictMessage(conflicts, dateOfUse) {
+  const first = conflicts[0];
+  const statusLabel = String(first.status || 'active').toLowerCase();
+  const range = `${formatTimeLabel(first.start_time)} - ${formatTimeLabel(first.end_time)}`;
+  return `Time slot unavailable: conflicts with an existing ${statusLabel} reservation (${range}) on ${dateOfUse}.`;
+}
+
+// ===============================
+// GET ALL RESERVATIONS
+// ===============================
+router.get('/', async (req, res) => {
+  try {
+    const requestedStatus = String(req.query.status || '').trim().toLowerCase();
+    const isArchivedList = requestedStatus === 'archived';
+    const [results] = await db.query(`
+      SELECT
+        res_id,
+        timestamp,
+        res_fullname,
+        contact,
+        res_facility,
+        purpose,
+        DATE_FORMAT(date_of_use, '%Y-%m-%d') AS date_of_use,
+        DATE_FORMAT(COALESCE(end_date, date_of_use), '%Y-%m-%d') AS end_date_of_use,
+        start_time,
+        end_time,
+        status,
+        timestamp AS archived_at,
+        control_number,
+        gym_fee_details,
+        total_fee
+      FROM reservations
+      WHERE ${isArchivedList ? "LOWER(TRIM(status)) = 'archived'" : `LOWER(TRIM(status)) IN (
+        'pending',
+        'approved for payment',
+        'confirmed'
+      )`}
+      ORDER BY timestamp DESC
+    `);
+
+    res.json(results);
+  } catch (err) {
+    res.status(500).json({
+      success: false,
+      message: err.message
+    });
+  }
+});
+
+router.get('/availability', async (req, res) => {
+  try {
+    const facility = req.query.facility ? String(req.query.facility).trim() : '';
+    const dateOfUse = normalizeDate(req.query.date);
+    const endDateOfUse = normalizeDate(req.query.endDate) || dateOfUse;
+    const excludeId = req.query.excludeId ? Number(req.query.excludeId) : null;
+
+    if (!facility || !dateOfUse) {
+      return res.json([]);
+    }
+
+    const params = [facility, endDateOfUse, dateOfUse];
+    let excludeClause = '';
+    if (Number.isInteger(excludeId)) {
+      excludeClause = 'AND res_id != ?';
+      params.push(excludeId);
+    }
+
+    const [rows] = await db.query(
+      `
+        SELECT
+          res_id,
+          res_fullname,
+          DATE_FORMAT(date_of_use, '%Y-%m-%d') AS date_of_use,
+          DATE_FORMAT(COALESCE(end_date, date_of_use), '%Y-%m-%d') AS end_date_of_use,
+          start_time,
+          end_time,
+          status,
+          control_number
+        FROM reservations
+        WHERE LOWER(TRIM(res_facility)) = LOWER(TRIM(?))
+          AND date_of_use <= ?
+          AND COALESCE(end_date, date_of_use) >= ?
+          AND LOWER(TRIM(COALESCE(status, ''))) NOT IN ('cancelled', 'canceled', 'rejected')
+          ${excludeClause}
+        ORDER BY date_of_use ASC, start_time ASC
+      `,
+      params
+    );
+
+    res.json(rows);
+  } catch (err) {
+    res.status(500).json({
+      success: false,
+      message: err.message
+    });
+  }
+});
+
+router.get('/dashboard/pending-count', async (req, res) => {
+  try {
+    const [rows] = await db.query(`
+      SELECT COUNT(*) AS count
+      FROM reservations
+      WHERE LOWER(TRIM(status)) = 'pending'
+    `);
+
+    res.json({
+      count: rows[0].count
+    });
+  } catch (err) {
+    console.error(err);
+    res.status(500).json({ count: 0 });
+  }
+});
+
+router.get('/stats/summary', async (req, res) => {
+  try {
+    const [rows] = await db.query(`
+      SELECT
+        COUNT(*) AS total,
+        SUM(LOWER(TRIM(status)) = 'pending') AS pending,
+        SUM(LOWER(TRIM(status)) = 'approved for payment') AS approvedforpayment,
+        SUM(LOWER(TRIM(status)) = 'confirmed') AS confirmed
+      FROM reservations
+    `);
+
+    res.json(rows[0]);
+  } catch (err) {
+    res.status(500).json({
+      success: false,
+      message: err.message
+    });
+  }
+});
+
+router.get('/recent-confirmed', async (req, res) => {
+  try {
+    const [rows] = await db.query(`
+      SELECT *
+      FROM reservations
+      WHERE LOWER(TRIM(status)) = 'confirmed'
+      ORDER BY timestamp DESC
+      LIMIT 10
+    `);
+
+    res.json(rows);
+  } catch (err) {
+    res.status(500).json({
+      success: false,
+      message: err.message
+    });
+  }
+});
+
+router.get('/history/completed', async (req, res) => {
+  try {
+    const [rows] = await db.query(`
+      SELECT
+        r.res_id,
+        r.control_number,
+        r.res_fullname,
+        r.res_facility,
+        DATE_FORMAT(r.date_of_use, '%Y-%m-%d') AS date_of_use,
+        DATE_FORMAT(COALESCE(r.end_date, r.date_of_use), '%Y-%m-%d') AS end_date_of_use,
+        r.status,
+        p.amount_paid,
+        p.collector_name
+      FROM reservations r
+      LEFT JOIN payments p
+        ON p.res_id = r.res_id
+      WHERE LOWER(TRIM(r.status)) = 'confirmed'
+        AND (
+          COALESCE(r.end_date, r.date_of_use) < CURDATE()
+          OR (
+            COALESCE(r.end_date, r.date_of_use) = CURDATE()
+            AND r.end_time < CURTIME()
+          )
+        )
+      ORDER BY r.date_of_use DESC
+    `);
+
+    res.json(rows);
+  } catch (err) {
+    console.error(err);
+    res.status(500).json({
+      success: false,
+      message: err.message
+    });
+  }
+});
+
+router.get('/:id', async (req, res) => {
+  try {
+    const [rows] = await db.query(
+      'SELECT * FROM reservations WHERE res_id = ?',
+      [req.params.id]
+    );
+
+    if (!rows.length) {
+      return res.status(404).json({
+        success: false,
+        message: 'Reservation not found'
+      });
+    }
+
+    res.json(rows[0]);
+  } catch (err) {
+    res.status(500).json({
+      success: false,
+      message: err.message
+    });
+  }
+});
+
+// ===============================
+// CREATE RESERVATION
+// ===============================
+router.post('/', async (req, res) => {
+  try {
+    const today = new Date();
+    const datePrefix =
+      today.getFullYear() +
+      String(today.getMonth() + 1).padStart(2, '0') +
+      String(today.getDate()).padStart(2, '0');
+
+    const {
+      res_fullname,
+      contact,
+      res_facility,
+      purpose,
+      date_of_use,
+      end_date_of_use,
+      start_time,
+      end_time,
+      status,
+      gym_fee_details,
+      total_fee
+    } = req.body;
+
+    const validationError = validateReservationInput(req.body);
+    if (validationError) {
+      return res.status(400).json({
+        success: false,
+        message: validationError
+      });
+    }
+
+    const safeDate = normalizeDate(date_of_use);
+    const safeEndDate = normalizeDate(end_date_of_use) || safeDate;
+    const safeStart = normalizeTime(start_time);
+    const safeEnd = normalizeTime(end_time);
+
+    if (!res_fullname || !res_facility || !safeDate || !safeStart || !safeEnd) {
+      return res.status(400).json({
+        success: false,
+        message: 'Missing required booking fields.'
+      });
+    }
+
+    if (safeStart >= safeEnd) {
+      return res.status(400).json({
+        success: false,
+        message: 'End time must be later than start time.'
+      });
+    }
+
+    if (!isInactiveStatus(status || 'pending')) {
+      const conflicts = await findConflictingReservations({
+        facility: res_facility,
+        dateOfUse: safeDate,
+        endDateOfUse: safeEndDate,
+        startTime: safeStart,
+        endTime: safeEnd
+      });
+
+      if (conflicts.length > 0) {
+        return res.status(409).json({
+          success: false,
+          conflict: true,
+          conflicts,
+          message: buildConflictMessage(conflicts, safeDate)
+        });
+      }
+    }
+
+    const serializedGymFee =
+      gym_fee_details === undefined || gym_fee_details === null
+        ? null
+        : typeof gym_fee_details === 'string'
+          ? gym_fee_details
+          : JSON.stringify(gym_fee_details);
+    const safeTotalFee = Number(total_fee) || 0;
+
+    const [result] = await db.query(
+      `
+        INSERT INTO reservations
+        (
+          res_fullname,
+          contact,
+          res_facility,
+          purpose,
+          date_of_use,
+          end_date,
+          start_time,
+          end_time,
+          status,
+          gym_fee_details,
+          total_fee
+        )
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+      `,
+      [
+        res_fullname,
+        contact,
+        res_facility,
+        purpose,
+        safeDate,
+        safeEndDate,
+        safeStart,
+        safeEnd,
+        status || 'pending',
+        serializedGymFee,
+        safeTotalFee
+      ]
+    );
+
+    const controlNumber =
+      `${datePrefix}-${String(result.insertId).padStart(4, '0')}`;
+
+    await db.query(
+      `UPDATE reservations SET control_number = ? WHERE res_id = ?`,
+      [controlNumber, result.insertId]
+    );
+
+    res.json({
+      success: true,
+      res_id: result.insertId,
+      control_number: controlNumber
+    });
+  } catch (err) {
+    res.status(500).json({
+      success: false,
+      message: err.message
+    });
+  }
+});
+
+// ===============================
+// UPDATE RESERVATION
+// ===============================
+router.put('/:id', async (req, res) => {
+  try {
+    const {
+      res_fullname,
+      contact,
+      res_facility,
+      purpose,
+      date_of_use,
+      end_date_of_use,
+      start_time,
+      end_time,
+      status,
+      gym_fee_details,
+      total_fee
+    } = req.body;
+
+    const validationError = validateReservationInput(req.body);
+    if (validationError) {
+      return res.status(400).json({
+        success: false,
+        message: validationError
+      });
+    }
+
+    const safeDate = normalizeDate(date_of_use);
+    const safeEndDate = normalizeDate(end_date_of_use) || safeDate;
+    const safeStart = normalizeTime(start_time);
+    const safeEnd = normalizeTime(end_time);
+
+    if (!res_fullname || !res_facility || !safeDate || !safeStart || !safeEnd) {
+      return res.status(400).json({
+        success: false,
+        message: 'Missing required booking fields.'
+      });
+    }
+
+    if (safeStart >= safeEnd) {
+      return res.status(400).json({
+        success: false,
+        message: 'End time must be later than start time.'
+      });
+    }
+
+    if (!isInactiveStatus(status || 'pending')) {
+      const conflicts = await findConflictingReservations({
+        facility: res_facility,
+        dateOfUse: safeDate,
+        endDateOfUse: safeEndDate,
+        startTime: safeStart,
+        endTime: safeEnd,
+        excludeId: req.params.id
+      });
+
+      if (conflicts.length > 0) {
+        return res.status(409).json({
+          success: false,
+          conflict: true,
+          conflicts,
+          message: buildConflictMessage(conflicts, safeDate)
+        });
+      }
+    }
+
+    const hasGymUpdate = gym_fee_details !== undefined || total_fee !== undefined;
+    const serializedGymFee =
+      gym_fee_details === undefined || gym_fee_details === null
+        ? null
+        : typeof gym_fee_details === 'string'
+          ? gym_fee_details
+          : JSON.stringify(gym_fee_details);
+    const safeTotalFee = total_fee !== undefined ? (Number(total_fee) || 0) : null;
+
+    await db.query(
+      `
+        UPDATE reservations
+        SET res_fullname = ?,
+            contact = ?,
+            res_facility = ?,
+            purpose = ?,
+            date_of_use = ?,
+            end_date = ?,
+            start_time = ?,
+            end_time = ?,
+            status = ?,
+            gym_fee_details = IF(?, ?, gym_fee_details),
+            total_fee = IF(?, COALESCE(?, 0), total_fee)
+        WHERE res_id = ?
+      `,
+      [
+        res_fullname,
+        contact,
+        res_facility,
+        purpose,
+        safeDate,
+        safeEndDate,
+        safeStart,
+        safeEnd,
+        status || 'pending',
+        hasGymUpdate ? 1 : 0,
+        serializedGymFee,
+        hasGymUpdate ? 1 : 0,
+        safeTotalFee,
+        req.params.id
+      ]
+    );
+
+    res.json({
+      success: true,
+      message: 'Reservation updated'
+    });
+  } catch (err) {
+    res.status(500).json({
+      success: false,
+      message: err.message
+    });
+  }
+});
+
+router.put('/:id/archive', async (req, res) => {
+  try {
+    const [result] = await db.query(
+      "UPDATE reservations SET status = 'archived', timestamp = NOW() WHERE res_id = ?",
+      [req.params.id]
+    );
+    if (!result.affectedRows) {
+      return res.status(404).json({ success: false, message: 'Reservation not found' });
+    }
+    res.json({ success: true, message: 'Reservation archived' });
+  } catch (err) {
+    res.status(500).json({ success: false, message: err.message });
+  }
+});
+
+router.put('/:id/restore', async (req, res) => {
+  try {
+    const [result] = await db.query(
+      "UPDATE reservations SET status = 'pending' WHERE res_id = ? AND LOWER(TRIM(status)) = 'archived'",
+      [req.params.id]
+    );
+    if (!result.affectedRows) {
+      return res.status(404).json({ success: false, message: 'Archived reservation not found' });
+    }
+    res.json({ success: true, message: 'Reservation restored' });
+  } catch (err) {
+    res.status(500).json({ success: false, message: err.message });
+  }
+});
+
+// ===============================
+// DELETE
+// ===============================
+router.delete('/:id', async (req, res) => {
+  try {
+    await db.query(
+      'DELETE FROM reservations WHERE res_id = ?',
+      [req.params.id]
+    );
+
+    res.json({
+      success: true,
+      message: 'Reservation deleted'
+    });
+  } catch (err) {
+    res.status(500).json({
+      success: false,
+      message: err.message
+    });
+  }
+});
+
+module.exports = router;

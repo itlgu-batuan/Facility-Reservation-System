@@ -1,0 +1,1091 @@
+import { buildAddonChecklistHtml, collectSelectedAddonIds, fetchAddonCatalog, getAddonSelectionKey, loadAddonSelection, saveAddonSelection } from './addonUtils.js';
+import {
+  GYMNASIUM_ADDONS,
+  GYMNASIUM_PACKAGES,
+  GYMNASIUM_PERSONNEL,
+  GYMNASIUM_STANDARD_FEES,
+  computeGymnasiumFeeBreakdown,
+  createDefaultGymFeeConfig,
+  detectScheduleContext,
+  formatPeso,
+  isGymnasiumFacility,
+  parseGymFeeDetails,
+} from './gymnasiumFees.js';
+import { escapeHtml, getStatusClass, formatDateOnly, showToast } from './utils.js';
+
+const API_BASE = 'http://localhost:3001';
+
+async function fetchReservations() {
+  const res = await fetch(`${API_BASE}/api/reservations`);
+
+  if (!res.ok) {
+    throw new Error(`Failed to fetch reservations: ${res.status}`);
+  }
+
+  return await res.json();
+}
+
+const reservationState = {
+  search: '',
+  status: 'all',
+  dateBookings: [],
+  gymConfig: createDefaultGymFeeConfig(),
+  manualContextOverrides: {
+    weekend: false,
+    night: false,
+  },
+};
+
+function isSuperAdmin() {
+  return String(localStorage.getItem('role') || '').trim().toLowerCase() === 'super admin';
+}
+
+function formatTimestamp(ts) {
+  if (!ts) return '—';
+  const d = new Date(ts);
+  if (Number.isNaN(d.getTime())) return '—';
+  return d.toLocaleString('en-PH', {
+    month: 'short',
+    day: 'numeric',
+    year: 'numeric',
+    hour: 'numeric',
+    minute: '2-digit',
+    hour12: true,
+  });
+}
+
+function formatTime12(timeStr) {
+  if (!timeStr) return '—';
+  const d = new Date(`1970-01-01T${timeStr}`);
+  if (Number.isNaN(d.getTime())) return escapeHtml(timeStr);
+  return d.toLocaleTimeString('en-PH', {
+    hour: 'numeric',
+    minute: '2-digit',
+    hour12: true,
+  });
+}
+
+function toSeconds(timeStr) {
+  if (!timeStr) return null;
+  const parts = String(timeStr).trim().split(':').map(Number);
+  if (parts.length < 2 || parts.some(Number.isNaN)) return null;
+  return parts[0] * 3600 + parts[1] * 60 + (parts[2] || 0);
+}
+
+function todayLocalISO() {
+  const d = new Date();
+  const y = d.getFullYear();
+  const m = String(d.getMonth() + 1).padStart(2, '0');
+  const day = String(d.getDate()).padStart(2, '0');
+  return `${y}-${m}-${day}`;
+}
+
+function validateContact(value) {
+  return /^09\d{9}$/.test(String(value || '').trim());
+}
+
+function setContactError(show) {
+  const err = document.getElementById('contactError');
+  const input = document.getElementById('newResContact');
+  if (err) err.classList.toggle('hidden', !show);
+  if (input) {
+    input.classList.toggle('border-rose-400', show);
+    input.classList.toggle('ring-4', show);
+    input.classList.toggle('ring-rose-100', show);
+    input.setAttribute('aria-invalid', show ? 'true' : 'false');
+  }
+}
+
+function validateBookingDates(startDate, endDate) {
+  const today = todayLocalISO();
+  if (!startDate) return 'Please select the start date of use.';
+  if (startDate < today) return 'You cannot book a past date. Please choose today or a future date.';
+  if (endDate) {
+    if (endDate < today) return 'You cannot book a past date. Please choose today or a future date.';
+    if (endDate < startDate) return 'End date cannot be earlier than the start date.';
+  }
+  return '';
+}
+
+function bindDateInputGuards() {
+  const today = todayLocalISO();
+  const startInput = document.getElementById('newResDate');
+  const endInput = document.getElementById('newResEndDate');
+  if (startInput) {
+    startInput.min = today;
+    if (startInput.value && startInput.value < today) startInput.value = '';
+  }
+  if (endInput) {
+    endInput.min = startInput?.value || today;
+    if (endInput.value && endInput.value < today) endInput.value = '';
+    if (startInput?.value && endInput.value && endInput.value < startInput.value) endInput.value = '';
+  }
+
+  const contactInput = document.getElementById('newResContact');
+  if (contactInput && !contactInput.dataset.bound) {
+    contactInput.dataset.bound = 'true';
+    contactInput.addEventListener('input', () => {
+      contactInput.value = contactInput.value.replace(/\D/g, '').slice(0, 11);
+      if (contactInput.value) setContactError(false);
+    });
+    contactInput.addEventListener('blur', () => {
+      if (contactInput.value && !validateContact(contactInput.value)) setContactError(true);
+    });
+  }
+}
+
+function setModalError(message) {
+  const banner = document.getElementById('reservationErrorBanner');
+  if (!banner) return;
+  if (!message) {
+    banner.textContent = '';
+    banner.classList.add('hidden');
+    return;
+  }
+  banner.textContent = message;
+  banner.classList.remove('hidden');
+}
+
+function renderGymnasiumFeeSection() {
+  const container = document.getElementById('gymnasiumFeeSection');
+  if (!container) return;
+
+  const facility = document.getElementById('newResFacility')?.value || '';
+  const isGym = isGymnasiumFacility(facility);
+  const canApplyFee = isSuperAdmin();
+
+  if (!isGym) {
+    container.classList.add('hidden');
+    container.innerHTML = '';
+    return;
+  }
+
+  const breakdown = computeGymnasiumFeeBreakdown(reservationState.gymConfig);
+  const cfg = breakdown.config;
+
+  if (!canApplyFee) {
+    container.classList.remove('hidden');
+    container.innerHTML = `
+      <div class="flex items-center justify-between gap-3">
+        <div>
+          <p class="text-xs font-bold uppercase tracking-[0.16em] text-slate-500">Gymnasium Rental Fee</p>
+          <p class="mt-0.5 text-xs text-slate-500">Only Super Admin can configure or modify Gymnasium fees.</p>
+        </div>
+        <span class="text-sm font-extrabold text-slate-800">${escapeHtml(formatPeso(breakdown.totalFee))}</span>
+      </div>
+    `;
+    return;
+  }
+
+  container.classList.remove('hidden');
+
+  const packagesHtml = GYMNASIUM_PACKAGES.map((pkg) => {
+    const selected = cfg.packageId === pkg.id;
+    const activeRate = cfg.residency === 'non_resident' ? pkg.nonResidentRate : pkg.residentRate;
+    return `
+      <label class="flex cursor-pointer items-start gap-2.5 rounded-xl border px-3 py-2.5 transition ${
+        selected
+          ? 'border-blue-500 bg-blue-50/70 ring-2 ring-blue-100'
+          : 'border-slate-200 bg-white hover:border-slate-300'
+      }">
+        <input
+          type="radio"
+          name="gymPackage"
+          value="${pkg.id}"
+          ${selected ? 'checked' : ''}
+          class="gym-pkg-radio mt-0.5 h-4 w-4 text-blue-600 focus:ring-blue-500"
+        >
+        <div class="min-w-0 flex-1">
+          <div class="flex items-center justify-between gap-2">
+            <span class="text-xs font-extrabold text-slate-900">${escapeHtml(pkg.name)}</span>
+            <span class="text-xs font-bold text-blue-700">${escapeHtml(formatPeso(activeRate))}</span>
+          </div>
+          <p class="mt-0.5 text-[11px] leading-snug text-slate-500">${escapeHtml(pkg.inclusions)}</p>
+          <p class="mt-1 text-[10px] font-semibold text-slate-400">
+            Resident: ${escapeHtml(formatPeso(pkg.residentRate))} · Non-Resident: ${escapeHtml(formatPeso(pkg.nonResidentRate))}
+          </p>
+        </div>
+      </label>
+    `;
+  }).join('');
+
+  const standardFeesHtml = GYMNASIUM_STANDARD_FEES.map((fee) => {
+    const checked = cfg.standardFees.includes(fee.id);
+    return `
+      <label class="flex cursor-pointer items-center justify-between gap-2 rounded-lg border border-slate-200 bg-white px-3 py-2 text-xs">
+        <span class="flex items-center gap-2 font-semibold text-slate-700">
+          <input
+            type="checkbox"
+            data-gym-standard="${fee.id}"
+            ${checked ? 'checked' : ''}
+            class="gym-standard-cb h-4 w-4 rounded border-slate-300 text-blue-600 focus:ring-blue-500"
+          >
+          <span>${escapeHtml(fee.label)}</span>
+        </span>
+        <span class="font-bold text-slate-800">${escapeHtml(formatPeso(fee.amount))}</span>
+      </label>
+    `;
+  }).join('');
+
+  const addonsHtml = GYMNASIUM_ADDONS.map((addon) => {
+    const checked = cfg.addons.includes(addon.id);
+    return `
+      <label class="flex cursor-pointer items-center justify-between gap-2 rounded-lg border border-slate-200 bg-white px-3 py-2 text-xs">
+        <span class="flex items-center gap-2 font-semibold text-slate-700">
+          <input
+            type="checkbox"
+            data-gym-addon="${addon.id}"
+            ${checked ? 'checked' : ''}
+            class="gym-addon-cb h-4 w-4 rounded border-slate-300 text-blue-600 focus:ring-blue-500"
+          >
+          <span>${escapeHtml(addon.label)}</span>
+        </span>
+        <span class="font-bold text-slate-800">${escapeHtml(formatPeso(addon.amount))}</span>
+      </label>
+    `;
+  }).join('');
+
+  const operatorsDisabled = !breakdown.operatorsEligible;
+  const personnelRowsHtml = GYMNASIUM_PERSONNEL.map((person) => {
+    const op = cfg.operators[person.id] || {};
+    return `
+      <tr class="border-t border-slate-200/80">
+        <td class="py-2 pr-3 text-xs font-semibold text-slate-700">${escapeHtml(person.label)}</td>
+        <td class="py-2 px-2 text-center">
+          <label class="inline-flex items-center gap-1.5 text-xs ${operatorsDisabled ? 'opacity-45 cursor-not-allowed' : 'cursor-pointer'}">
+            <input
+              type="checkbox"
+              data-gym-op="${person.id}"
+              data-shift="day"
+              ${op.day ? 'checked' : ''}
+              ${operatorsDisabled ? 'disabled' : ''}
+              class="gym-op-cb h-4 w-4 rounded border-slate-300 text-blue-600 focus:ring-blue-500"
+            >
+            <span class="font-semibold text-slate-600">₱500</span>
+          </label>
+        </td>
+        <td class="py-2 pl-2 text-center">
+          <label class="inline-flex items-center gap-1.5 text-xs ${operatorsDisabled ? 'opacity-45 cursor-not-allowed' : 'cursor-pointer'}">
+            <input
+              type="checkbox"
+              data-gym-op="${person.id}"
+              data-shift="night"
+              ${op.night ? 'checked' : ''}
+              ${operatorsDisabled ? 'disabled' : ''}
+              class="gym-op-cb h-4 w-4 rounded border-slate-300 text-blue-600 focus:ring-blue-500"
+            >
+            <span class="font-semibold text-slate-600">₱500</span>
+          </label>
+        </td>
+      </tr>
+    `;
+  }).join('');
+
+  container.innerHTML = `
+    <div class="space-y-4">
+      <div class="flex flex-wrap items-center justify-between gap-2 border-b border-slate-200 pb-3">
+        <div>
+          <p class="text-xs font-extrabold uppercase tracking-[0.16em] text-blue-700">Gymnasium Rental Fee Schedule</p>
+          <p class="text-[11px] text-slate-500">Select residency, rental package, permits, add-ons, and operator shifts.</p>
+        </div>
+        <div class="rounded-xl bg-blue-600 px-3 py-1.5 text-right text-white shadow-sm">
+          <p class="text-[10px] font-semibold uppercase tracking-wider text-blue-100">Total Fee</p>
+          <p class="text-sm font-extrabold">${escapeHtml(formatPeso(breakdown.totalFee))}</p>
+        </div>
+      </div>
+
+      <!-- Residency -->
+      <div>
+        <p class="mb-1.5 text-[11px] font-bold uppercase tracking-wide text-slate-500">Residency Classification</p>
+        <div class="grid grid-cols-2 gap-2">
+          <label class="flex cursor-pointer items-center justify-center gap-2 rounded-xl border px-3 py-2 text-xs font-bold transition ${
+            cfg.residency === 'resident'
+              ? 'border-blue-500 bg-blue-50 text-blue-700 ring-2 ring-blue-100'
+              : 'border-slate-200 bg-white text-slate-600 hover:bg-slate-50'
+          }">
+            <input type="radio" name="gymResidency" value="resident" ${cfg.residency === 'resident' ? 'checked' : ''} class="gym-residency-radio h-3.5 w-3.5 text-blue-600">
+            <span>Resident</span>
+          </label>
+          <label class="flex cursor-pointer items-center justify-center gap-2 rounded-xl border px-3 py-2 text-xs font-bold transition ${
+            cfg.residency === 'non_resident'
+              ? 'border-blue-500 bg-blue-50 text-blue-700 ring-2 ring-blue-100'
+              : 'border-slate-200 bg-white text-slate-600 hover:bg-slate-50'
+          }">
+            <input type="radio" name="gymResidency" value="non_resident" ${cfg.residency === 'non_resident' ? 'checked' : ''} class="gym-residency-radio h-3.5 w-3.5 text-blue-600">
+            <span>Non Resident</span>
+          </label>
+        </div>
+      </div>
+
+      <!-- Packages -->
+      <div>
+        <p class="mb-1.5 text-[11px] font-bold uppercase tracking-wide text-slate-500">4. Gym Rental Package</p>
+        <div class="grid grid-cols-1 gap-2 sm:grid-cols-2">${packagesHtml}</div>
+      </div>
+
+      <!-- Standard Fees -->
+      <div>
+        <p class="mb-1.5 text-[11px] font-bold uppercase tracking-wide text-slate-500">1–3. Permits &amp; Deposit</p>
+        <div class="grid gap-1.5">${standardFeesHtml}</div>
+      </div>
+
+      <!-- Add-on Rental Fee -->
+      <div>
+        <p class="mb-1.5 text-[11px] font-bold uppercase tracking-wide text-slate-500">Add-on Rental Fee</p>
+        <div class="grid gap-1.5">${addonsHtml}</div>
+      </div>
+
+      <!-- Caretaker / Operators Fee -->
+      <div class="rounded-xl border border-slate-200 bg-white p-3">
+        <div class="mb-2">
+          <p class="text-[11px] font-bold uppercase tracking-wide text-slate-700">5. Caretaker / Operators Fee</p>
+          <p class="text-[11px] text-slate-500">Applies per day or night only during weekends, holidays, and Night Overtime.</p>
+        </div>
+
+        <div class="mb-3 flex flex-wrap gap-3 rounded-lg bg-slate-50 px-3 py-2 text-xs">
+          <label class="inline-flex cursor-pointer items-center gap-1.5 font-semibold text-slate-700">
+            <input type="checkbox" data-gym-context="isWeekend" ${cfg.isWeekend ? 'checked' : ''} class="gym-context-cb h-3.5 w-3.5 rounded border-slate-300 text-blue-600">
+            <span>Weekend</span>
+          </label>
+          <label class="inline-flex cursor-pointer items-center gap-1.5 font-semibold text-slate-700">
+            <input type="checkbox" data-gym-context="isHoliday" ${cfg.isHoliday ? 'checked' : ''} class="gym-context-cb h-3.5 w-3.5 rounded border-slate-300 text-blue-600">
+            <span>Holiday</span>
+          </label>
+          <label class="inline-flex cursor-pointer items-center gap-1.5 font-semibold text-slate-700">
+            <input type="checkbox" data-gym-context="isNightOvertime" ${cfg.isNightOvertime ? 'checked' : ''} class="gym-context-cb h-3.5 w-3.5 rounded border-slate-300 text-blue-600">
+            <span>Night Overtime</span>
+          </label>
+        </div>
+
+        <table class="w-full text-left">
+          <thead>
+            <tr class="text-[10px] font-bold uppercase tracking-wider text-slate-400">
+              <th class="pb-1.5">Personnel / Operator</th>
+              <th class="pb-1.5 text-center">Day</th>
+              <th class="pb-1.5 text-center">Night</th>
+            </tr>
+          </thead>
+          <tbody>${personnelRowsHtml}</tbody>
+        </table>
+
+        ${
+          operatorsDisabled
+            ? '<p class="mt-2 text-[11px] font-medium text-amber-700">Check Weekend, Holiday, or Night Overtime above to assign operator shifts.</p>'
+            : ''
+        }
+      </div>
+
+      <!-- Summary Breakdown -->
+      <div class="rounded-xl border border-blue-200 bg-white p-3 text-xs">
+        <p class="mb-2 text-[11px] font-bold uppercase tracking-wide text-slate-500">Fee Breakdown</p>
+        <div class="space-y-1">
+          ${breakdown.lineItems
+            .map(
+              (item) => `
+                <div class="flex items-center justify-between gap-3 text-slate-600">
+                  <span>${escapeHtml(item.label)}</span>
+                  <span class="font-semibold text-slate-800">${escapeHtml(formatPeso(item.amount))}</span>
+                </div>
+              `
+            )
+            .join('')}
+        </div>
+        <div class="mt-2.5 flex items-center justify-between border-t border-slate-200 pt-2 text-sm font-extrabold text-blue-700">
+          <span>Total Gymnasium Fee</span>
+          <span>${escapeHtml(formatPeso(breakdown.totalFee))}</span>
+        </div>
+      </div>
+    </div>
+  `;
+}
+
+function syncScheduleContextFromInputs() {
+  const dateStr = document.getElementById('newResDate')?.value || '';
+  const startTime = document.getElementById('newResStart')?.value || '';
+  const endTime = document.getElementById('newResEnd')?.value || '';
+  const detected = detectScheduleContext(dateStr, startTime, endTime);
+
+  if (!reservationState.manualContextOverrides.weekend) {
+    reservationState.gymConfig.isWeekend = detected.isWeekend;
+  }
+  if (!reservationState.manualContextOverrides.night) {
+    reservationState.gymConfig.isNightOvertime = detected.isNightOvertime;
+  }
+}
+
+function bindGymnasiumSectionEvents() {
+  const container = document.getElementById('gymnasiumFeeSection');
+  if (!container || container.dataset.bound) return;
+  container.dataset.bound = 'true';
+
+  container.addEventListener('change', (e) => {
+    const target = e.target;
+
+    if (target.classList.contains('gym-residency-radio')) {
+      reservationState.gymConfig.residency = target.value;
+      renderGymnasiumFeeSection();
+      return;
+    }
+
+    if (target.classList.contains('gym-pkg-radio')) {
+      reservationState.gymConfig.packageId = target.value;
+      renderGymnasiumFeeSection();
+      return;
+    }
+
+    if (target.classList.contains('gym-standard-cb')) {
+      const id = target.dataset.gymStandard;
+      const set = new Set(reservationState.gymConfig.standardFees);
+      if (target.checked) set.add(id);
+      else set.delete(id);
+      reservationState.gymConfig.standardFees = Array.from(set);
+      renderGymnasiumFeeSection();
+      return;
+    }
+
+    if (target.classList.contains('gym-addon-cb')) {
+      const id = target.dataset.gymAddon;
+      const set = new Set(reservationState.gymConfig.addons);
+      if (target.checked) set.add(id);
+      else set.delete(id);
+      reservationState.gymConfig.addons = Array.from(set);
+      renderGymnasiumFeeSection();
+      return;
+    }
+
+    if (target.classList.contains('gym-context-cb')) {
+      const key = target.dataset.gymContext;
+      reservationState.gymConfig[key] = target.checked;
+      if (key === 'isWeekend') reservationState.manualContextOverrides.weekend = true;
+      if (key === 'isNightOvertime') reservationState.manualContextOverrides.night = true;
+      renderGymnasiumFeeSection();
+      return;
+    }
+
+    if (target.classList.contains('gym-op-cb')) {
+      const opId = target.dataset.gymOp;
+      const shift = target.dataset.shift;
+      if (!reservationState.gymConfig.operators[opId]) {
+        reservationState.gymConfig.operators[opId] = {};
+      }
+      reservationState.gymConfig.operators[opId][shift] = target.checked;
+      renderGymnasiumFeeSection();
+    }
+  });
+}
+
+function renderAvailabilityStatus() {
+  const box = document.getElementById('reservationAvailabilityBox');
+  const saveBtn = document.getElementById('saveReservationBtn');
+  if (!box) return;
+
+  const facility = document.getElementById('newResFacility')?.value;
+  const dateOfUse = document.getElementById('newResDate')?.value;
+  const endDateOfUse = document.getElementById('newResEndDate')?.value || dateOfUse;
+  const dateLabel = endDateOfUse && endDateOfUse !== dateOfUse ? `${dateOfUse} to ${endDateOfUse}` : dateOfUse;
+  const dateError = dateOfUse ? validateBookingDates(dateOfUse, endDateOfUse) : '';
+  const startTime = document.getElementById('newResStart')?.value;
+  const endTime = document.getElementById('newResEnd')?.value;
+
+  if (!facility || !dateOfUse) {
+    box.classList.add('hidden');
+    box.innerHTML = '';
+    if (saveBtn) saveBtn.disabled = false;
+    return;
+  }
+
+  const bookings = reservationState.dateBookings || [];
+  const startSec = toSeconds(startTime);
+  const endSec = toSeconds(endTime);
+
+  const overlapping =
+    startSec !== null && endSec !== null && startSec < endSec
+      ? bookings.filter((b) => {
+          const bStart = toSeconds(b.start_time);
+          const bEnd = toSeconds(b.end_time);
+          return bStart !== null && bEnd !== null && bStart < endSec && bEnd > startSec;
+        })
+      : [];
+
+  const hasInvalidTimeRange = startSec !== null && endSec !== null && startSec >= endSec;
+  const hasConflict = overlapping.length > 0;
+
+  box.classList.remove('hidden');
+
+  if (bookings.length === 0) {
+    box.className =
+      'sm:col-span-2 rounded-xl border border-emerald-200 bg-emerald-50 p-3 text-xs text-emerald-800';
+    box.innerHTML = `<p class="font-semibold">No existing bookings for ${escapeHtml(facility)} on ${escapeHtml(dateLabel)}.</p>`;
+  } else {
+    const itemsHtml = bookings
+      .map((b) => {
+        const isHit = overlapping.some((o) => o.res_id === b.res_id);
+        return `
+          <span class="inline-flex items-center gap-1.5 rounded-lg px-2.5 py-1 text-[11px] font-semibold ${
+            isHit
+              ? 'bg-rose-100 text-rose-800 ring-1 ring-inset ring-rose-300'
+              : 'bg-white text-slate-700 ring-1 ring-inset ring-slate-200'
+          }">
+            <span>${escapeHtml(formatTime12(b.start_time))} – ${escapeHtml(formatTime12(b.end_time))}</span>
+            <span class="opacity-75">(${escapeHtml(b.status)})</span>
+          </span>
+        `;
+      })
+      .join('');
+
+    box.className = hasConflict
+      ? 'sm:col-span-2 rounded-xl border border-rose-200 bg-rose-50 p-3 text-xs text-rose-800'
+      : 'sm:col-span-2 rounded-xl border border-amber-200 bg-amber-50 p-3 text-xs text-amber-900';
+
+    box.innerHTML = `
+      <p class="font-bold">${
+        hasConflict
+          ? 'Selected time overlaps with an existing booking:'
+          : `Existing bookings on ${escapeHtml(dateLabel)}:`
+      }</p>
+      <div class="mt-2 flex flex-wrap gap-1.5">${itemsHtml}</div>
+    `;
+  }
+
+  if (dateError) {
+    setModalError(dateError);
+  } else if (hasInvalidTimeRange) {
+    setModalError('End time must be later than start time.');
+  } else if (hasConflict) {
+    const first = overlapping[0];
+    setModalError(
+      `Time slot unavailable: conflicts with an existing ${String(first.status || '').toLowerCase()} reservation (${formatTime12(first.start_time)} – ${formatTime12(first.end_time)}).`
+    );
+  } else {
+    setModalError('');
+  }
+
+  if (saveBtn) {
+    const blocked = hasConflict || hasInvalidTimeRange || Boolean(dateError);
+    saveBtn.disabled = blocked;
+    saveBtn.classList.toggle('opacity-50', blocked);
+    saveBtn.classList.toggle('cursor-not-allowed', blocked);
+  }
+}
+
+async function refreshAvailabilityForModal() {
+  const facility = document.getElementById('newResFacility')?.value;
+  const dateOfUse = document.getElementById('newResDate')?.value;
+  const endDateOfUse = document.getElementById('newResEndDate')?.value || dateOfUse;
+
+  if (!facility || !dateOfUse) {
+    reservationState.dateBookings = [];
+    renderAvailabilityStatus();
+    return;
+  }
+
+  try {
+    const params = new URLSearchParams({
+      facility,
+      date: dateOfUse,
+      endDate: endDateOfUse,
+    });
+    if (window.editingReservationId) {
+      params.set('excludeId', String(window.editingReservationId));
+    }
+
+    const res = await fetch(`${API_BASE}/api/reservations/availability?${params.toString()}`);
+    const data = await res.json();
+    reservationState.dateBookings = Array.isArray(data) ? data : [];
+  } catch (err) {
+    console.error('Availability check failed:', err);
+    reservationState.dateBookings = [];
+  }
+
+  renderAvailabilityStatus();
+}
+
+function renderFeeCell(reservation) {
+  const parsed = parseGymFeeDetails(reservation.gym_fee_details);
+  const totalFee = Number(reservation.total_fee ?? parsed?.totalFee ?? 0);
+
+  if (parsed && totalFee > 0) {
+    const pkgLabel = parsed.packageName || parsed.package?.name || 'Gym Package';
+    const resLabel = parsed.residencyLabel || (parsed.residency === 'non_resident' ? 'Non Resident' : 'Resident');
+    return `
+      <div class="whitespace-nowrap">
+        <p class="text-sm font-bold text-slate-800">${escapeHtml(formatPeso(totalFee))}</p>
+        <p class="text-[11px] font-medium text-slate-500">${escapeHtml(pkgLabel)} · ${escapeHtml(resLabel)}</p>
+      </div>
+    `;
+  }
+
+  if (totalFee > 0) {
+    return `<span class="text-sm font-bold text-slate-800">${escapeHtml(formatPeso(totalFee))}</span>`;
+  }
+
+  return '<span class="text-xs text-slate-400">—</span>';
+}
+
+export async function renderReservationsTable() {
+  const tbody = document.getElementById('reservationsTableBody');
+  if (!tbody) return;
+
+  let reservations = [];
+
+  try {
+    reservations = await fetchReservations();
+    if (!Array.isArray(reservations)) {
+      reservations = [];
+    }
+  } catch (err) {
+    console.error(err);
+    tbody.innerHTML = `
+      <tr>
+        <td colspan="13" class="px-6 py-10 text-center text-sm text-rose-600">
+          Unable to load reservations. Please check if the backend server is running.
+        </td>
+      </tr>
+    `;
+    return;
+  }
+
+  const filtered = reservations.filter((reservation) => {
+    const matchesSearch = [
+      reservation.res_id,
+      reservation.res_fullname,
+      reservation.res_facility,
+      reservation.purpose,
+      reservation.control_number,
+      reservation.status,
+    ]
+      .join(' ')
+      .toLowerCase()
+      .includes(reservationState.search.toLowerCase());
+
+    const matchesStatus =
+      reservationState.status === 'all' ||
+      String(reservation.status || '').toLowerCase().trim() ===
+        reservationState.status.toLowerCase().trim();
+
+    return matchesSearch && matchesStatus;
+  });
+
+  if (filtered.length === 0) {
+    tbody.innerHTML = `
+      <tr>
+        <td colspan="13" class="px-6 py-12 text-center text-sm text-slate-500">
+          No reservations match your current search or filter.
+        </td>
+      </tr>
+    `;
+    return;
+  }
+
+  tbody.innerHTML = filtered
+    .map((reservation) => `
+      <tr class="table-row">
+        <td class="px-5 py-3.5 text-sm font-bold text-slate-700 whitespace-nowrap">#${escapeHtml(reservation.res_id)}</td>
+        <td class="px-5 py-3.5 text-xs text-slate-500 whitespace-nowrap">${escapeHtml(formatTimestamp(reservation.timestamp))}</td>
+        <td class="px-5 py-3.5 text-sm font-semibold text-slate-800 whitespace-nowrap">${escapeHtml(reservation.res_fullname || '')}</td>
+        <td class="px-5 py-3.5 text-sm text-slate-600 whitespace-nowrap">${escapeHtml(reservation.contact || '—')}</td>
+        <td class="px-5 py-3.5 text-sm font-medium text-slate-700 whitespace-nowrap">${escapeHtml(reservation.res_facility || '')}</td>
+        <td class="px-5 py-3.5 text-sm text-slate-600 max-w-[200px] truncate" title="${escapeHtml(reservation.purpose || '')}">${escapeHtml(reservation.purpose || '—')}</td>
+        <td class="px-5 py-3.5 text-sm text-slate-700 whitespace-nowrap">${escapeHtml(reservation.end_date_of_use && reservation.end_date_of_use !== reservation.date_of_use ? `${formatDateOnly(reservation.date_of_use)} → ${formatDateOnly(reservation.end_date_of_use)}` : formatDateOnly(reservation.date_of_use))}</td>
+        <td class="px-5 py-3.5 text-sm text-slate-600 whitespace-nowrap">${formatTime12(reservation.start_time)}</td>
+        <td class="px-5 py-3.5 text-sm text-slate-600 whitespace-nowrap">${formatTime12(reservation.end_time)}</td>
+        <td class="px-5 py-3.5 whitespace-nowrap">
+          <span class="${getStatusClass(reservation.status)}">
+            ${escapeHtml(reservation.status || '')}
+          </span>
+        </td>
+        <td class="px-5 py-3.5">${renderFeeCell(reservation)}</td>
+        <td class="px-5 py-3.5 text-xs font-mono font-semibold text-slate-600 whitespace-nowrap">${escapeHtml(reservation.control_number || '—')}</td>
+        <td class="px-5 py-3.5 whitespace-nowrap">
+          <div class="flex items-center gap-2">
+            <button
+              class="edit-btn inline-flex items-center rounded-lg bg-blue-50 px-3 py-1.5 text-xs font-semibold text-blue-700 ring-1 ring-inset ring-blue-200 hover:bg-blue-100 transition"
+              data-id="${reservation.res_id}">
+              Edit
+            </button>
+            ${String(reservation.status || '').trim().toLowerCase() === 'confirmed' ? `
+            <button
+              type="button"
+              class="receipt-btn inline-flex items-center rounded-lg bg-emerald-50 px-3 py-1.5 text-xs font-semibold text-emerald-700 ring-1 ring-inset ring-emerald-200 hover:bg-emerald-100 transition"
+              data-id="${reservation.res_id}">
+              Receipt
+            </button>` : ''}
+            <button
+              type="button"
+              class="archive-btn inline-flex items-center rounded-lg bg-amber-50 px-3 py-1.5 text-xs font-semibold text-amber-700 ring-1 ring-inset ring-amber-200 hover:bg-amber-100 transition"
+              data-id="${reservation.res_id}">
+              Archive
+            </button>
+          </div>
+        </td>
+      </tr>
+    `)
+    .join('');
+
+  tbody.querySelectorAll('.receipt-btn').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const reservation = filtered.find((r) => String(r.res_id) === String(btn.dataset.id));
+      if (reservation && window.LguReceipt) {
+        window.LguReceipt.openForReservation(reservation);
+      }
+    });
+  });
+
+  tbody.querySelectorAll('.archive-btn').forEach((btn) => {
+    btn.addEventListener('click', async () => {
+      const id = btn.dataset.id;
+      if (!confirm('Archive this reservation? It will be stored in the Archive section and will not be deleted automatically. You can restore it or delete it permanently from Archive.')) return;
+
+      try {
+        const response = await fetch(`${API_BASE}/api/reservations/${id}/archive`, {
+          method: 'PUT',
+        });
+        const result = await response.json();
+
+        if (result.success) {
+          showToast('Reservation archived.', 'success');
+          renderReservationsTable();
+        } else {
+          showToast(result.message || 'Failed to archive reservation.', 'error');
+        }
+      } catch (err) {
+        console.error(err);
+        showToast('Server error while archiving reservation.', 'error');
+      }
+    });
+  });
+}
+
+function resetReservationForm() {
+  window.editingReservationId = null;
+  reservationState.dateBookings = [];
+  reservationState.gymConfig = createDefaultGymFeeConfig();
+  reservationState.manualContextOverrides = { weekend: false, night: false };
+  setModalError('');
+
+  const title = document.getElementById('reservationModalTitle');
+  if (title) title.textContent = 'Add New Reservation';
+
+  ['newResName', 'newResContact', 'newResFacility', 'newResPurpose', 'newResDate', 'newResEndDate', 'newResStart', 'newResEnd', 'newResControlNumber']
+    .forEach((id) => {
+      const el = document.getElementById(id);
+      if (el) el.value = '';
+    });
+
+  const statusEl = document.getElementById('newResStatus');
+  if (statusEl) {
+    statusEl.querySelector('option[value="confirmed"]')?.remove();
+    statusEl.value = 'pending';
+  }
+
+  setContactError(false);
+  bindDateInputGuards();
+
+  renderAvailabilityStatus();
+  renderGymnasiumFeeSection();
+}
+
+async function saveReservation() {
+  const facility = document.getElementById('newResFacility').value;
+  const startDate = document.getElementById('newResDate').value;
+  const endDate = document.getElementById('newResEndDate')?.value || startDate;
+
+  const reservation = {
+    res_fullname: document.getElementById('newResName').value.trim(),
+    contact: document.getElementById('newResContact').value.trim().replace(/\D/g, ''),
+    res_facility: facility,
+    purpose: document.getElementById('newResPurpose').value.trim(),
+    date_of_use: startDate,
+    end_date_of_use: endDate,
+    start_time: document.getElementById('newResStart').value,
+    end_time: document.getElementById('newResEnd').value,
+    status: document.getElementById('newResStatus').value,
+    control_number: document.getElementById('newResControlNumber').value.trim(),
+  };
+
+  if (isGymnasiumFacility(facility) && isSuperAdmin()) {
+    const breakdown = computeGymnasiumFeeBreakdown(reservationState.gymConfig);
+    reservation.gym_fee_details = {
+      ...breakdown.config,
+      packageName: breakdown.package.name,
+      residencyLabel: breakdown.residencyLabel,
+      packageAmount: breakdown.packageAmount,
+      standardTotal: breakdown.standardTotal,
+      addonTotal: breakdown.addonTotal,
+      operatorsTotal: breakdown.operatorsTotal,
+      lineItems: breakdown.lineItems,
+      totalFee: breakdown.totalFee,
+    };
+    reservation.total_fee = breakdown.totalFee;
+  } else if (!isGymnasiumFacility(facility)) {
+    reservation.gym_fee_details = null;
+    reservation.total_fee = 0;
+  }
+
+  bindDateInputGuards();
+
+  if (!reservation.res_fullname || !reservation.res_facility || !reservation.date_of_use || !reservation.start_time || !reservation.end_time) {
+    const msg = 'Please fill in Fullname, Facility, Date of Use, Start Time, and End Time.';
+    setModalError(msg);
+    showToast(msg, 'error');
+    return;
+  }
+
+  if (!validateContact(reservation.contact)) {
+    const msg = 'Contact number must be exactly 11 digits and start with 09 (numbers only, no letters or special characters).';
+    setContactError(true);
+    setModalError(msg);
+    showToast(msg, 'error');
+    document.getElementById('newResContact')?.focus();
+    return;
+  }
+  setContactError(false);
+
+  if (!reservation.purpose) {
+    const msg = 'Purpose is required. Please describe the purpose of the reservation.';
+    setModalError(msg);
+    showToast(msg, 'error');
+    document.getElementById('newResPurpose')?.focus();
+    return;
+  }
+
+  const dateError = validateBookingDates(reservation.date_of_use, reservation.end_date_of_use);
+  if (dateError) {
+    setModalError(dateError);
+    showToast(dateError, 'error');
+    return;
+  }
+
+  let response;
+
+  if (window.editingReservationId) {
+    response = await fetch(
+      `${API_BASE}/api/reservations/${window.editingReservationId}`,
+      {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(reservation),
+      }
+    );
+  } else {
+    response = await fetch(`${API_BASE}/api/reservations`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(reservation),
+    });
+  }
+
+  const result = await response.json();
+
+  if (result.success) {
+    const addonSelectionKey = getAddonSelectionKey(
+      result.control_number || document.getElementById('newResControlNumber')?.value || window.editingReservationId
+    );
+    saveAddonSelection(addonSelectionKey, collectSelectedAddonIds('reservationAddonsList'));
+
+    showToast('Reservation saved successfully.', 'success');
+
+    const modal = document.getElementById('addReservationModal');
+    modal.classList.add('hidden');
+    modal.classList.remove('flex');
+    resetReservationForm();
+
+    renderReservationsTable();
+  } else {
+    setModalError(result.message || 'Unable to save reservation.');
+    showToast(result.message || 'Unable to save reservation.', 'error');
+    await refreshAvailabilityForModal();
+  }
+}
+
+async function editReservation(id) {
+  const res = await fetch(`${API_BASE}/api/reservations`);
+  const reservations = await res.json();
+
+  const reservation = reservations.find((r) => r.res_id == id);
+  if (!reservation) return;
+
+  window.editingReservationId = id;
+  setModalError('');
+
+  const title = document.getElementById('reservationModalTitle');
+  if (title) title.textContent = 'Edit Reservation';
+
+  document.getElementById('newResName').value = reservation.res_fullname ?? '';
+  document.getElementById('newResContact').value = reservation.contact ?? '';
+  document.getElementById('newResFacility').value = reservation.res_facility ?? '';
+  document.getElementById('newResPurpose').value = reservation.purpose ?? '';
+  document.getElementById('newResDate').value = reservation.date_of_use ?? '';
+  const endDateEl = document.getElementById('newResEndDate');
+  if (endDateEl) {
+    endDateEl.value = reservation.end_date_of_use ?? reservation.date_of_use ?? '';
+    if (endDateEl.value === (reservation.date_of_use ?? '')) endDateEl.value = '';
+  }
+  bindDateInputGuards();
+  document.getElementById('newResStart').value = reservation.start_time ?? '';
+  document.getElementById('newResEnd').value = reservation.end_time ?? '';
+  const editStatusEl = document.getElementById('newResStatus');
+  if (editStatusEl && reservation.status && !Array.from(editStatusEl.options).some((o) => o.value === reservation.status)) {
+    const statusOption = document.createElement('option');
+    statusOption.value = reservation.status;
+    statusOption.textContent = reservation.status;
+    editStatusEl.appendChild(statusOption);
+  }
+  document.getElementById('newResStatus').value = reservation.status ?? 'pending';
+  document.getElementById('newResControlNumber').value = reservation.control_number ?? '';
+
+  const savedGym = parseGymFeeDetails(reservation.gym_fee_details);
+  if (savedGym) {
+    reservationState.gymConfig = {
+      ...createDefaultGymFeeConfig(),
+      ...savedGym,
+    };
+    reservationState.manualContextOverrides = { weekend: true, night: true };
+  } else {
+    reservationState.gymConfig = createDefaultGymFeeConfig();
+    reservationState.manualContextOverrides = { weekend: false, night: false };
+    syncScheduleContextFromInputs();
+  }
+
+  const addonSelectionKey = getAddonSelectionKey(reservation.control_number || reservation.res_id);
+  await loadReservationAddons(loadAddonSelection(addonSelectionKey));
+  await refreshAvailabilityForModal();
+  renderGymnasiumFeeSection();
+
+  const modal = document.getElementById('addReservationModal');
+  modal.classList.remove('hidden');
+  modal.classList.add('flex');
+}
+
+async function loadFacilitiesDropdown() {
+  const select = document.getElementById('newResFacility');
+  if (!select) return;
+
+  const res = await fetch(`${API_BASE}/api/facilities`);
+  const facilities = await res.json();
+
+  select.innerHTML =
+    '<option value="">Select Facility</option>' +
+    facilities.map((f) => `<option value="${escapeHtml(f.fac_name)}">${escapeHtml(f.fac_name)}</option>`).join('');
+}
+
+async function loadReservationAddons(selectedIds = []) {
+  const container = document.getElementById('reservationAddonsList');
+  if (!container) return;
+
+  try {
+    const addons = await fetchAddonCatalog({ activeOnly: true });
+    container.innerHTML = buildAddonChecklistHtml(addons, selectedIds);
+  } catch (error) {
+    console.error('Failed to load add-ons:', error);
+    container.innerHTML = '<p class="text-sm text-slate-500">Unable to load add-ons.</p>';
+  }
+}
+
+export function initReservationsPage() {
+  if (!document.getElementById('reservationsTableBody')) return;
+
+  const params = new URLSearchParams(window.location.search);
+  const initialStatus = params.get('status');
+  const statusFilter = document.getElementById('reservationStatusFilter');
+  if (initialStatus && statusFilter) {
+    reservationState.status = initialStatus;
+    statusFilter.value = initialStatus;
+  }
+
+  bindGymnasiumSectionEvents();
+  renderReservationsTable();
+  loadFacilitiesDropdown();
+
+  const saveBtn = document.getElementById('saveReservationBtn');
+  const addBtn = document.getElementById('addReservationBtn');
+  const modal = document.getElementById('addReservationModal');
+  const closeBtn = document.getElementById('closeReservationModalBtn');
+  const cancelBtn = document.getElementById('cancelReservationBtn');
+  const searchInput = document.getElementById('reservationSearch');
+
+  const facilityInput = document.getElementById('newResFacility');
+  const dateInput = document.getElementById('newResDate');
+  const endDateInput = document.getElementById('newResEndDate');
+  const startInput = document.getElementById('newResStart');
+  const endInput = document.getElementById('newResEnd');
+
+  bindDateInputGuards();
+
+  facilityInput?.addEventListener('change', () => {
+    syncScheduleContextFromInputs();
+    renderGymnasiumFeeSection();
+    refreshAvailabilityForModal();
+  });
+
+  dateInput?.addEventListener('change', () => {
+    bindDateInputGuards();
+    syncScheduleContextFromInputs();
+    renderGymnasiumFeeSection();
+    refreshAvailabilityForModal();
+  });
+
+  endDateInput?.addEventListener('change', () => {
+    bindDateInputGuards();
+    syncScheduleContextFromInputs();
+    renderGymnasiumFeeSection();
+    refreshAvailabilityForModal();
+  });
+
+  startInput?.addEventListener('input', () => {
+    syncScheduleContextFromInputs();
+    renderGymnasiumFeeSection();
+    renderAvailabilityStatus();
+  });
+
+  endInput?.addEventListener('input', () => {
+    syncScheduleContextFromInputs();
+    renderGymnasiumFeeSection();
+    renderAvailabilityStatus();
+  });
+
+  if (searchInput) {
+    searchInput.addEventListener('input', (e) => {
+      reservationState.search = e.target.value;
+      renderReservationsTable();
+    });
+  }
+
+  if (statusFilter) {
+    statusFilter.addEventListener('change', (e) => {
+      reservationState.status = e.target.value;
+      renderReservationsTable();
+    });
+  }
+
+  if (saveBtn) {
+    saveBtn.addEventListener('click', saveReservation);
+  }
+
+  if (addBtn && modal) {
+    addBtn.addEventListener('click', () => {
+      resetReservationForm();
+      modal.classList.remove('hidden');
+      modal.classList.add('flex');
+    });
+  }
+
+  const closeReservationModal = () => {
+    modal?.classList.add('hidden');
+    modal?.classList.remove('flex');
+    resetReservationForm();
+  };
+
+  closeBtn?.addEventListener('click', closeReservationModal);
+  cancelBtn?.addEventListener('click', closeReservationModal);
+  modal?.addEventListener('click', (e) => {
+    if (e.target === modal) closeReservationModal();
+  });
+}
+
+document.addEventListener('click', (e) => {
+  const editBtn = e.target.closest('.edit-btn');
+  if (editBtn) {
+    editReservation(editBtn.dataset.id);
+  }
+});
