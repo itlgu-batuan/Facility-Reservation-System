@@ -165,19 +165,16 @@ export async function initPage() {
     welcomeEl.textContent = getGreeting(name);
   }
 
-  // 'admin' and 'super admin' both see the FULL sidebar navigation
-  // (Overview, Reservations, Facilities, Facility Add-ons, Users,
-  // Payment Collection, History, Archive, Reports). Previously 'admin'
-  // had Users / Facility Add-ons / Payment Collection removed here,
-  // which made fresh clones look like nav buttons were missing.
-  // Only 'collecting officer' is restricted (see below).
+  // EVERY role sees the FULL sidebar navigation (Overview, Reservations,
+  // Facilities, Facility Add-ons, Users, Payment Collection, History,
+  // Archive, Reports). Previously this code removed buttons per role —
+  // 'admin' lost Users/Add-ons/Payment and 'collecting officer' lost
+  // Users/Add-ons/Reservations/Facilities/Reports — which made fresh
+  // clones look like nav buttons (e.g. Facilities) were missing.
+  // Page-level gates still apply where needed (e.g. Reports shows an
+  // access-denied notice for non-admin roles).
 
   if (role === 'collecting officer') {
-    document.getElementById('usersMenu')?.remove();
-    document.getElementById('facilityAddonsMenu')?.remove();
-    document.getElementById('reservationsMenu')?.remove();
-    document.getElementById('facilitiesMenu')?.remove();
-    document.getElementById('reportsMenu')?.remove();
 
     const quickBtns = document.getElementById('quickActionsBtns');
     const quickSubtitle = document.getElementById('quickActionsSubtitle');

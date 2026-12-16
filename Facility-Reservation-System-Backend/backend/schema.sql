@@ -88,6 +88,18 @@ CREATE TABLE IF NOT EXISTS payments (
 
 -- Seed users: actual accounts copied from the original device database.
 -- Owner: export users table as INSERTs on the original device and paste between the markers below.
--- Roles super admin / admin see the full sidebar; collecting officer is restricted.
+-- All roles see the full sidebar navigation.
 -- BEGIN SEED USERS
 -- END SEED USERS
+
+-- ------------------------------------------------------------
+-- Seed facilities + add-ons: actual rows from the original
+-- device, so a fresh clone is not missing Facilities data
+-- (empty table made the Facilities page / reservation dropdown
+-- look broken on other devices).
+-- ------------------------------------------------------------
+INSERT IGNORE INTO facilities (fac_id, fac_name, fac_cost, fac_status) VALUES
+(1, 'Municipal Gymnasium', 1500.00, 'Available');
+
+INSERT IGNORE INTO facility_addons (addon_id, addon_name, description, addon_rate, status) VALUES
+(1, 'chairs', '', 0.10, 'active');

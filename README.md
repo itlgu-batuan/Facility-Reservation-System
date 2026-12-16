@@ -48,7 +48,9 @@ This creates the `facility_reservation_db` database and all tables. The
 work here. Log in with the Super Admin account to see the full sidebar
 (Overview, Reservations, Facilities, Facility Add-ons, Users, Payment
 Collection, History, Archive, Reports) — `admin` and `super admin` both see
-every nav button; only `collecting officer` is restricted by design.
+every nav button — every role sees the full sidebar. The schema also seeds
+this device's facilities (Municipal Gymnasium) and add-on (chairs), so the
+Facilities page is not empty on a fresh clone.
 
 ### 3. Configure the backend `.env`
 
@@ -112,7 +114,8 @@ http://localhost:3000 → log in with `admin` / `admin123`.
 | `Table 'facility_reservation_db.xxx' doesn't exist` | You didn't import `schema.sql` (step 2). Import it again. |
 | Login page loads but login fails | Backend not running, or wrong credentials. Backend must be on port 3001 **before** logging in. |
 | Frontend blank / pages 404 | Frontend terminal/server not running on port 3000. |
-| Sidebar nav buttons missing (Users / Add-ons / Payment) | Old clones hid those buttons for the `admin` role. Update with `git pull`, restart the frontend, hard-refresh (`Ctrl+F5`), and **log out + log back in** (the old role is cached in `localStorage`). `admin`/`super admin` now see the full sidebar; only `collecting officer` is restricted. On an already-imported database you can also run: `UPDATE users SET user_type='super admin' WHERE user_name='admin';` |
+| Sidebar nav buttons missing (Users / Add-ons / Payment / Facilities) | Old clones hid those buttons per role (`admin`, then `collecting officer`). Update with `git pull`, restart the frontend, hard-refresh (`Ctrl+F5`), and **log out + log back in** (the old role is cached in `localStorage`). All roles now see the full sidebar. On an already-imported database you can also run: `UPDATE users SET user_type='super admin' WHERE user_name='admin';` |
+| Facilities page empty / facility dropdown empty | The database was imported from an old `schema.sql` with no facility rows. Re-run the updated `schema.sql` (it seeds Municipal Gymnasium via `INSERT IGNORE`, safe on an existing database), or add the facility manually on the Facilities page. |
 | No sidebar at all on a phone/small window | The sidebar is off-canvas below 1024px — tap the ☰ button (top-left) to open it. |
 | Receipt/Report **preview** popup blank or PDF button fails | Allow popups for `localhost:3000` in your browser. Chart.js, FullCalendar, and the PDF library are vendored in `js/vendor/`, so no internet is needed — but Google Fonts will fall back to a system font offline (cosmetic only). |
 | Everything empty when opened from another device by IP | Frontend now builds API calls from the page hostname (`window.location.hostname:3001`), so open it as `http://<server-ip>:3000` and make sure ports 3000/3001 are allowed through the server's firewall. Always open via `http://localhost:3000` — **not** by double-clicking the `.html` files (`file://` breaks the JS modules). |
