@@ -1,93 +1,95 @@
-CREATE DATABASE IF NOT EXISTS badlit_translator;
-USE badlit_translator;
+-- ============================================================
+-- Facility Reservation System — database schema
+-- Reconstructed from the actual queries in src/routes/*.js
+-- (users, facilities, facility_addons, reservations, payments)
+--
+-- HOW TO USE (MySQL / MariaDB, e.g. via XAMPP phpMyAdmin or CLI):
+--   mysql -u root -p < schema.sql
+--   -- or open this file in phpMyAdmin > Import > Go
+-- ============================================================
 
+CREATE DATABASE IF NOT EXISTS facility_reservation_db;
+USE facility_reservation_db;
+
+-- ------------------------------------------------------------
+-- users  (login: auth.routes.js, user.routes.js)
+-- NOTE: passwords are compared as plain text by the current
+-- login code (WHERE user_name = ? AND password = ?), so the
+-- seed admin below uses plain text. Change it after first login.
+-- ------------------------------------------------------------
 CREATE TABLE IF NOT EXISTS users (
-    id INT AUTO_INCREMENT PRIMARY KEY,
-    name VARCHAR(150) NOT NULL,
-    email VARCHAR(150) UNIQUE NOT NULL,
-    password VARCHAR(255) NOT NULL,
-    role ENUM('admin', 'user') DEFAULT 'user',
-    status ENUM('active', 'disabled') DEFAULT 'active',
-    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+    user_id       INT AUTO_INCREMENT PRIMARY KEY,
+    user_fullname VARCHAR(150) NOT NULL,
+    user_name     VARCHAR(150) NOT NULL UNIQUE,
+    password      VARCHAR(255) NOT NULL,
+    user_type     VARCHAR(50)  NOT NULL DEFAULT 'user',  -- e.g. admin, super admin, user
+    created_at    TIMESTAMP    DEFAULT CURRENT_TIMESTAMP
 );
 
-CREATE TABLE IF NOT EXISTS translations (
-    id INT AUTO_INCREMENT PRIMARY KEY,
-    source_text VARCHAR(255) NOT NULL,
-    target_text VARCHAR(255) NOT NULL,
-    badlit_text TEXT NOT NULL,
-    romanization VARCHAR(255),
-    category VARCHAR(50),
-    image_path VARCHAR(255),
-    created_by INT,
-    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
-    FOREIGN KEY (created_by) REFERENCES users(id) ON DELETE SET NULL
+-- ------------------------------------------------------------
+-- facilities  (facility.routes.js)
+-- ------------------------------------------------------------
+CREATE TABLE IF NOT EXISTS facilities (
+    fac_id     INT AUTO_INCREMENT PRIMARY KEY,
+    fac_name   VARCHAR(255) NOT NULL,
+    fac_cost   DECIMAL(10,2) NOT NULL DEFAULT 0,
+    fac_status VARCHAR(50)  NOT NULL DEFAULT 'Available'
 );
 
-CREATE TABLE IF NOT EXISTS symbol_images (
-    id INT AUTO_INCREMENT PRIMARY KEY,
-    translation_id INT,
-    file_path VARCHAR(255) NOT NULL,
-    description VARCHAR(255),
-    uploaded_by INT,
-    uploaded_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
-    FOREIGN KEY (translation_id) REFERENCES translations(id) ON DELETE CASCADE,
-    FOREIGN KEY (uploaded_by) REFERENCES users(id) ON DELETE SET NULL
+-- ------------------------------------------------------------
+-- facility_addons  (addon.routes.js)
+-- ------------------------------------------------------------
+CREATE TABLE IF NOT EXISTS facility_addons (
+    addon_id   INT AUTO_INCREMENT PRIMARY KEY,
+    addon_name VARCHAR(255) NOT NULL,
+    description TEXT,
+    addon_rate DECIMAL(10,2) NOT NULL DEFAULT 0,
+    status     VARCHAR(50)  NOT NULL DEFAULT 'active',
+    created_at TIMESTAMP    DEFAULT CURRENT_TIMESTAMP
 );
 
-CREATE TABLE IF NOT EXISTS saved_words (
-    id INT AUTO_INCREMENT PRIMARY KEY,
-    user_id INT NOT NULL,
-    translation_id INT NOT NULL,
-    notes TEXT,
-    saved_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
-    FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE,
-    FOREIGN KEY (translation_id) REFERENCES translations(id) ON DELETE CASCADE
+-- ------------------------------------------------------------
+-- reservations  (reservation.routes.js, dashboard.routes.js)
+-- status values used by the code: pending, approved for payment,
+-- confirmed, completed, cancelled/rejected, archived
+-- ------------------------------------------------------------
+CREATE TABLE IF NOT EXISTS reservations (
+    res_id           INT AUTO_INCREMENT PRIMARY KEY,
+    timestamp        TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+    res_fullname     VARCHAR(150) NOT NULL,
+    contact          VARCHAR(100),
+    res_facility     VARCHAR(255) NOT NULL,
+    purpose          TEXT,
+    date_of_use      DATE NOT NULL,
+    end_date         DATE NULL,
+    start_time       TIME NOT NULL,
+    end_time         TIME NOT NULL,
+    status           VARCHAR(50) NOT NULL DEFAULT 'pending',
+    control_number   VARCHAR(50) NULL,
+    gym_fee_details  TEXT NULL,          -- JSON string
+    total_fee        DECIMAL(10,2) NOT NULL DEFAULT 0
 );
 
-CREATE TABLE IF NOT EXISTS search_logs (
-    id INT AUTO_INCREMENT PRIMARY KEY,
-    user_id INT,
-    search_query VARCHAR(255) NOT NULL,
-    matched INT,
-    timestamp TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
-    FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE SET NULL
+-- ------------------------------------------------------------
+-- payments  (payment.routes.js, history.routes.js)
+-- ------------------------------------------------------------
+CREATE TABLE IF NOT EXISTS payments (
+    payment_id     INT AUTO_INCREMENT PRIMARY KEY,
+    res_id         INT NOT NULL,
+    or_number      VARCHAR(100),
+    amount_paid    DECIMAL(10,2) NOT NULL DEFAULT 0,
+    facility_fee   DECIMAL(10,2) NOT NULL DEFAULT 0,
+    payment_date   DATE NULL,
+    collector_name VARCHAR(150),
+    selected_addons TEXT NULL,           -- JSON string
+    created_at     TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+    -- NOTE: no FK on res_id, matching the original database exactly.
 );
 
-CREATE TABLE IF NOT EXISTS activity_logs (
-    id INT AUTO_INCREMENT PRIMARY KEY,
-    user_id INT,
-    action VARCHAR(255) NOT NULL,
-    details TEXT,
-    timestamp TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
-    FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE SET NULL
-);
-
--- Track user translation usage for achievements
-CREATE TABLE IF NOT EXISTS translation_logs (
-    id INT AUTO_INCREMENT PRIMARY KEY,
-    user_id INT NOT NULL,
-    direction VARCHAR(50) NOT NULL,
-    input_text VARCHAR(255) NOT NULL,
-    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
-    FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
-);
-
-CREATE TABLE IF NOT EXISTS faqs (
-    id INT AUTO_INCREMENT PRIMARY KEY,
-    question VARCHAR(500) NOT NULL,
-    answer TEXT NOT NULL,
-    category VARCHAR(100),
-    sort_order INT DEFAULT 0,
-    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
-);
-
-CREATE TABLE IF NOT EXISTS chat_logs (
-    id INT AUTO_INCREMENT PRIMARY KEY,
-    user_id INT NULL,
-    user_message TEXT NOT NULL,
-    assistant_reply TEXT NOT NULL,
-    model VARCHAR(100) DEFAULT 'gpt-4o-mini',
-    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
-    FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE SET NULL
-);
+-- ------------------------------------------------------------
+-- Seed: first admin account so a fresh clone can log in.
+-- *** CHANGE THIS PASSWORD IMMEDIATELY after your first login ***
+-- user_name: admin   password: admin123
+-- ------------------------------------------------------------
+INSERT IGNORE INTO users (user_fullname, user_name, password, user_type)
+VALUES ('Administrator', 'admin', 'admin123', 'admin');
