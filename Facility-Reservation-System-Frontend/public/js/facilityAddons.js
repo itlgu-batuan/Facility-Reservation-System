@@ -1,6 +1,6 @@
 import { closeModal, escapeHtml, getStatusClass, openModal, showToast } from './utils.js';
 
-const API_BASES = ['http://localhost:3001/api'];
+const API_BASES = ['http://' + window.location.hostname + ':3001/api'];
 
 const addonState = {
   search: '',

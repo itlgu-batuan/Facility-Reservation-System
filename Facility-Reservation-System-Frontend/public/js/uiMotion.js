@@ -183,17 +183,14 @@
   }
 
   async function ensureDashboardLibs() {
+    /* Local vendored copies (js/vendor/) — works with no internet.
+       FullCalendar's JS bundle injects its own styles; the old CDN CSS
+       URL was a dead 404, so no stylesheet link is needed. */
     if (!window.Chart) {
-      await ensureScript('https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js', function () { return !!window.Chart; });
+      await ensureScript('/js/vendor/chart.umd.min.js', function () { return !!window.Chart; });
     }
     if (!window.FullCalendar) {
-      if (!document.querySelector('link[href*="fullcalendar"]')) {
-        var link = document.createElement('link');
-        link.rel = 'stylesheet';
-        link.href = 'https://cdn.jsdelivr.net/npm/fullcalendar@6.1.15/index.global.min.css';
-        document.head.appendChild(link);
-      }
-      await ensureScript('https://cdn.jsdelivr.net/npm/fullcalendar@6.1.15/index.global.min.js', function () { return !!window.FullCalendar; });
+      await ensureScript('/js/vendor/fullcalendar.global.min.js', function () { return !!window.FullCalendar; });
     }
   }
 
@@ -329,6 +326,27 @@
     window.setTimeout(finish, 1700);
   }
 
+  /* Fallback sidebar toggle: on screens <1024px the nav panel is hidden
+     off-canvas (-translate-x-full) and only appears via .sidebar-open.
+     dashboard.js binds this too, but uses idempotent add/remove, so
+     binding here as well is harmless — and keeps the hamburger working
+     even if the dashboard module fails to load on a given device.
+     Uses event capture-free delegation so soft-nav page swaps keep it. */
+  function initSidebarFallback() {
+    document.addEventListener('click', function (event) {
+      var t = event.target;
+      if (!t || !t.closest) return;
+      if (t.closest('#sidebarToggle')) {
+        document.body.classList.add('sidebar-open');
+      } else if (t.closest('#sidebarBackdrop')) {
+        document.body.classList.remove('sidebar-open');
+      }
+    });
+    window.addEventListener('resize', function () {
+      if (window.innerWidth >= 1024) document.body.classList.remove('sidebar-open');
+    });
+  }
+
   function init() {
     applyTheme(currentTheme(), false);
     initSplash();
@@ -341,6 +359,7 @@
     initPickerIcons();
     initSoftNav();
     prefetchPages();
+    initSidebarFallback();
     // Follow OS preference changes only when the user hasn't chosen manually
     if (window.matchMedia) {
       var mq = window.matchMedia('(prefers-color-scheme: dark)');

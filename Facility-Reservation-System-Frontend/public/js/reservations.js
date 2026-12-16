@@ -13,7 +13,7 @@ import {
 } from './gymnasiumFees.js';
 import { escapeHtml, getStatusClass, formatDateOnly, showToast } from './utils.js';
 
-const API_BASE = 'http://localhost:3001';
+const API_BASE = 'http://' + window.location.hostname + ':3001';
 
 async function fetchReservations() {
   const res = await fetch(`${API_BASE}/api/reservations`);

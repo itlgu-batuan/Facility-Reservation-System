@@ -18,7 +18,7 @@ export async function renderFacilitiesTable() {
   if (!tbody) return;
 
   try {
-    const res = await fetch('http://localhost:3001/api/facilities');
+    const res = await fetch('http://' + window.location.hostname + ':3001/api/facilities');
     const facilities = await res.json();
     const list = Array.isArray(facilities) ? facilities : [];
 
@@ -136,7 +136,7 @@ export function initFacilityModal() {
       let res;
 
       if (window.editingFacilityId) {
-        res = await fetch(`http://localhost:3001/api/facilities/${window.editingFacilityId}`, {
+        res = await fetch(`http://${window.location.hostname}:3001/api/facilities/${window.editingFacilityId}`, {
           method: 'PUT',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({
@@ -147,7 +147,7 @@ export function initFacilityModal() {
         });
         window.editingFacilityId = null;
       } else {
-        res = await fetch('http://localhost:3001/api/facilities', {
+        res = await fetch('http://' + window.location.hostname + ':3001/api/facilities', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({
@@ -179,7 +179,7 @@ async function deleteFacility(id) {
   if (!ok) return;
 
   try {
-    await fetch(`http://localhost:3001/api/facilities/${id}`, {
+    await fetch(`http://${window.location.hostname}:3001/api/facilities/${id}`, {
       method: 'DELETE',
     });
     showToast('Facility deleted.', 'success');
@@ -191,7 +191,7 @@ async function deleteFacility(id) {
 }
 
 async function editFacility(id) {
-  const res = await fetch(`http://localhost:3001/api/facilities/${id}`);
+  const res = await fetch(`http://${window.location.hostname}:3001/api/facilities/${id}`);
   const f = await res.json();
 
   const title = document.getElementById('facilityModalTitle');

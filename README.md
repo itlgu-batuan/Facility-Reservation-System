@@ -106,11 +106,19 @@ http://localhost:3000 → log in with `admin` / `admin123`.
 | `Table 'facility_reservation_db.xxx' doesn't exist` | You didn't import `schema.sql` (step 2). Import it again. |
 | Login page loads but login fails | Backend not running, or wrong credentials. Backend must be on port 3001 **before** logging in. |
 | Frontend blank / pages 404 | Frontend terminal/server not running on port 3000. |
+| Sidebar nav buttons missing (Users / Add-ons / Payment) | You logged in as role `admin` — those buttons are hidden for that role by design. The seeded `admin` account is now `super admin`. On an already-imported database run: `UPDATE users SET user_type='super admin' WHERE user_name='admin';` then log out and log back in. |
+| No sidebar at all on a phone/small window | The sidebar is off-canvas below 1024px — tap the ☰ button (top-left) to open it. |
+| Receipt/Report **preview** popup blank or PDF button fails | Allow popups for `localhost:3000` in your browser. Chart.js, FullCalendar, and the PDF library are vendored in `js/vendor/`, so no internet is needed — but Google Fonts will fall back to a system font offline (cosmetic only). |
+| Everything empty when opened from another device by IP | Frontend now builds API calls from the page hostname (`window.location.hostname:3001`), so open it as `http://<server-ip>:3000` and make sure ports 3000/3001 are allowed through the server's firewall. Always open via `http://localhost:3000` — **not** by double-clicking the `.html` files (`file://` breaks the JS modules). |
 
 ## Notes for contributors
 
 - **Never commit** `node_modules/` or `.env` — both are in `.gitignore`.
   If you ever committed your real `.env`, change that database password.
-- Frontend JS calls the API at `http://localhost:3001` — if you change the
-  backend port, update those URLs too.
+- Frontend JS builds API URLs from `window.location.hostname` + port `3001`
+  (so it works via `localhost` or a LAN IP) — if you change the backend port,
+  update the `:3001` parts in `public/js/*.js`.
+- Third-party browser libraries (Tailwind, Chart.js, FullCalendar, html2pdf)
+  are vendored under `public/js/` so the system works offline. Don't re-add
+  CDN `<script>` tags for them.
 - Pull before you push: `git pull` then `git push`.

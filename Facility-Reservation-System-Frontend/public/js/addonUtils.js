@@ -1,4 +1,4 @@
-const API_BASES = ['http://localhost:3001'];
+const API_BASES = ['http://' + window.location.hostname + ':3001'];
 const ADDON_SELECTION_STORAGE_KEY = 'facilityAddonSelections';
 
 function parseSelectedIds(value) {

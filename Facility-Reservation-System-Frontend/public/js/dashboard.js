@@ -144,7 +144,7 @@ function initPendingClick() {
 
 async function loadPendingCount() {
   try {
-    const res = await fetch('http://localhost:3001/api/reservations/dashboard/pending-count');
+    const res = await fetch('http://' + window.location.hostname + ':3001/api/reservations/dashboard/pending-count');
     const data = await res.json();
 
     const el = document.getElementById('pendingCount');
@@ -236,7 +236,7 @@ export async function initPage() {
       initialsEl.innerHTML = '';
       initialsEl.appendChild(pic);
     };
-    pic.src = `http://localhost:3001/api/users/${savedUserId}/profile-picture${picVersion ? `?v=${picVersion}` : ''}`;
+    pic.src = `http://${window.location.hostname}:3001/api/users/${savedUserId}/profile-picture${picVersion ? `?v=${picVersion}` : ''}`;
   }
 
   setCurrentDate();
@@ -260,7 +260,7 @@ export async function initPage() {
     renderOverviewCharts(overviewData?.reservations ?? []);
 
     try {
-      const res = await fetch('http://localhost:3001/api/reservations/recent-confirmed');
+      const res = await fetch('http://' + window.location.hostname + ':3001/api/reservations/recent-confirmed');
       const confirmed = await res.json();
       renderRecentConfirmedTable(Array.isArray(confirmed) ? confirmed : []);
     } catch (err) {
