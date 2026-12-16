@@ -90,6 +90,8 @@ CREATE TABLE IF NOT EXISTS payments (
 -- Owner: export users table as INSERTs on the original device and paste between the markers below.
 -- Sidebar by role: super admin.full; admin limited; collecting officer restricted.
 -- BEGIN SEED USERS
+INSERT IGNORE INTO users (user_fullname, user_name, password, user_type)
+VALUES ('System Administrator', 'admin', 'admin123', 'super admin');
 -- END SEED USERS
 
 -- ------------------------------------------------------------

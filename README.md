@@ -42,11 +42,13 @@ mysql -u root -p < Facility-Reservation-System-Backend/backend/schema.sql
 ```
 
 This creates the `facility_reservation_db` database and all tables. The
-`users` table is seeded with the **real accounts from the original device**
-(including the Super Admin) between the `-- BEGIN SEED USERS` /
-`-- END SEED USERS` markers in `schema.sql`, so the same usernames/passwords
-work here. Sidebar access differs by role — Admin is **limited**, Super
-Admin is full:
+`users` table is seeded with a **Super Admin account** (username `admin` —
+see the seed block in `schema.sql` for its password) between the
+`-- BEGIN SEED USERS` / `-- END SEED USERS` markers, so a fresh clone can
+always log in and is never left without a Super Admin. The repo owner can
+paste the other real accounts between those markers after exporting the
+`users` table from the original device. Sidebar access differs by role —
+Admin is **limited**, Super Admin is full:
 - **Super Admin:** Overview, Reservations, Facilities, Facility Add-ons,
   Users, Payment Collection, History, Archive, Reports (all 9)
 - **Admin:** Overview, Reservations, Facilities, History, Archive, Reports
