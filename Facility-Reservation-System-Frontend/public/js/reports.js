@@ -1,7 +1,7 @@
 import { escapeHtml, getStatusClass, formatDateOnly, showToast } from './utils.js';
 
-const API_BASE = 'http://' + window.location.hostname + ':3001';
-const LETTERHEAD = window.location.origin + '/image/mayors-letterhead.png';
+const API_BASE = window.API_BASE || window.location.origin;
+const LETTERHEAD = window.API_BASE + '/image/mayors-letterhead.png';
 
 const state = {
   period: 'weekly',
@@ -195,7 +195,7 @@ function buildPrintHtml(data) {
   return '<!doctype html><html lang="en"><head><meta charset="utf-8">' +
     '<meta name="viewport" content="width=device-width, initial-scale=1">' +
     `<title>${esc(title)} — ${esc(data.label)}</title>` +
-    '<script src="' + window.location.origin + '/js/vendor/html2pdf.bundle.min.js"></script>' +
+    '<script src="' + window.API_BASE + '/js/vendor/html2pdf.bundle.min.js"></script>' +
     '<style>' + css + '</style></head><body>' +
     '<div class="toolbar no-print"><div><div class="t">' + esc(title) + ' — Letter (8.5&Prime; &times; 11&Prime;)</div>' +
     '<div class="h">Print on Letter paper, or download as PDF.</div></div>' +

@@ -1,6 +1,6 @@
 import { escapeHtml, getStatusClass } from './utils.js';
 
-const API_BASE = 'http://' + window.location.hostname + ':3001/api';
+const API_BASE = (window.API_BASE || window.location.origin) + '/api';
 
 let overviewCalendar = null;
 

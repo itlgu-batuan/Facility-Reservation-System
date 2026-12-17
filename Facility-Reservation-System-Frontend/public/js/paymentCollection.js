@@ -2,7 +2,7 @@ import { buildAddonChecklistHtml, collectSelectedAddonIds, fetchAddonCatalog, ge
 import { closeModal, escapeHtml, openModal } from './utils.js';
 import { parseGymFeeDetails } from './gymnasiumFees.js';
 
-const API_BASES = ['http://' + window.location.hostname + ':3001'];
+const API_BASES = [window.API_BASE || window.location.origin];
 const PAYMENT_STORAGE_KEY = 'paymentCollectionRecords';
 
 const paymentState = {

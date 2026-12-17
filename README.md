@@ -125,6 +125,37 @@ http://localhost:3000 → log in with `admin` / `admin123`.
 | Facilities page empty / facility dropdown empty | The database was imported from an old `schema.sql` with no facility rows. Re-run the updated `schema.sql` (it seeds Municipal Gymnasium via `INSERT IGNORE`, safe on an existing database), or add the facility manually on the Facilities page. |
 | No sidebar at all on a phone/small window | The sidebar is off-canvas below 1024px — tap the ☰ button (top-left) to open it. |
 | Receipt/Report **preview** popup blank or PDF button fails | Allow popups for `localhost:3000` in your browser. Chart.js, FullCalendar, and the PDF library are vendored in `js/vendor/`, so no internet is needed — but Google Fonts will fall back to a system font offline (cosmetic only). |
+
+## Online deployment (Render, free tier)
+
+The repo is set up as a **single web service**: the backend Express server serves both the API and the frontend static files, so you only deploy one thing.
+
+### Prerequisites
+- A Render account: https://render.com
+- A managed MySQL database (Render MySQL, Aiven, Railway, or any hosted MySQL) — note its host, port, user, password, and database name.
+
+### 1. Create the database
+Create a MySQL database and import `Facility-Reservation-System-Backend/backend/schema.sql` into it (phpMyAdmin → Import, or `mysql -u user -p < schema.sql`). This creates `facility_reservation_db` and seeds the Super Admin account (`admin`).
+
+### 2. Deploy on Render
+1. Connect your GitHub repo to Render → **New → Web Service**.
+2. Use `render.yaml` at the repo root (it sets `rootDir` to the backend folder and `startCommand: npm start`).
+3. Add these **environment variables** in the Render dashboard:
+   - `DB_HOST` — your MySQL host
+   - `DB_PORT` — usually `3306`
+   - `DB_USER` — your MySQL user
+   - `DB_PASSWORD` — your MySQL password
+   - `DB_NAME` — `facility_reservation_db`
+   - `PORT` — `3001`
+   - `FRONTEND_URL` — leave blank for now; set it to your service URL (e.g. `https://facility-reservation.onrender.com`) after the first deploy so CORS allows your frontend domain.
+
+### 3. Open the system
+Once deployed, visit your Render service URL (e.g. `https://facility-reservation.onrender.com/login.html`) and log in with the Super Admin account (`admin` + the password from the `schema.sql` seed block).
+
+**Notes**
+- The frontend talks to the backend via `window.API_BASE`, which defaults to `window.location.origin` — so on a single Render service, API calls go to the same host automatically. No `localhost` remains in the frontend code.
+- Third-party libraries (Tailwind, Chart.js, FullCalendar, html2pdf) are vendored in `public/js/vendor/`, so the system works offline.
+- Change the seeded passwords after first login — they are stored as plain text by the current auth code.
 | Everything empty when opened from another device by IP | Frontend now builds API calls from the page hostname (`window.location.hostname:3001`), so open it as `http://<server-ip>:3000` and make sure ports 3000/3001 are allowed through the server's firewall. Always open via `http://localhost:3000` — **not** by double-clicking the `.html` files (`file://` breaks the JS modules). |
 
 ## Notes for contributors

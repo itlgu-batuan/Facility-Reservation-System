@@ -11,8 +11,8 @@
 (function () {
   'use strict';
 
-  var API = 'http://' + window.location.hostname + ':3001';
-  var LETTERHEAD = window.location.origin + '/image/mayors-letterhead.png';
+  var API = window.API_BASE || window.location.origin;
+  var LETTERHEAD = window.API_BASE + '/image/mayors-letterhead.png';
 
   function esc(v) {
     return String(v == null ? '' : v)
@@ -277,7 +277,7 @@
     return '<!doctype html><html lang="en"><head><meta charset="utf-8">' +
       '<meta name="viewport" content="width=device-width, initial-scale=1">' +
       '<title>Mayor\'s Permit &amp; Receipt — ' + esc(data.controlNumber) + '</title>' +
-      '<script src="' + window.location.origin + '/js/vendor/html2pdf.bundle.min.js"></script>' +
+      '<script src="' + window.API_BASE + '/js/vendor/html2pdf.bundle.min.js"></script>' +
       '<style>' + css + '</style></head><body>' +
       '<div class="toolbar no-print"><div><div class="title">Mayor\'s Permit &amp; Receipt — Letter (8.5&Prime; &times; 11&Prime;)</div>' +
       '<div class="hint">Page 1: Permit &middot; Page 2: Billing receipt. Download PDF or Print on Letter paper.</div></div>' +

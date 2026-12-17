@@ -1,6 +1,6 @@
 import { showToast } from './utils.js';
 
-const API_BASE = 'http://' + window.location.hostname + ':3001';
+const API_BASE = window.API_BASE || window.location.origin;
 
 let currentUser = null;
 let selectedFile = null;

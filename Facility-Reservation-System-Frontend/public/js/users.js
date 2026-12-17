@@ -53,7 +53,7 @@ export async function renderUsersTable() {
   if (!tbody) return;
 
   try {
-    const res = await fetch('http://' + window.location.hostname + ':3001/api/users');
+    const res = await fetch(window.API_BASE + '/api/users');
     const users = await res.json();
     const list = Array.isArray(users) ? users : [];
 
@@ -88,7 +88,7 @@ export async function renderUsersTable() {
             <div class="flex items-center gap-3">
               <span class="relative inline-flex h-10 w-10 shrink-0 items-center justify-center overflow-hidden rounded-full bg-blue-600 text-xs font-extrabold text-white shadow-sm">
                 <span>${escapeHtml(getInitials(user.user_fullname))}</span>
-                <img src="http://${window.location.hostname}:3001/api/users/${escapeHtml(user.user_id)}/profile-picture" alt="" loading="lazy" class="absolute inset-0 h-full w-full object-cover" onerror="this.remove()">
+                <img src="${window.API_BASE}/api/users/${escapeHtml(user.user_id)}/profile-picture" alt="" loading="lazy" class="absolute inset-0 h-full w-full object-cover" onerror="this.remove()">
               </span>
               <span class="text-sm font-semibold text-slate-800">${escapeHtml(user.user_fullname)}</span>
             </div>
@@ -200,7 +200,7 @@ export function initUserModal() {
       let res;
 
       if (window.editingUserId) {
-        res = await fetch(`http://${window.location.hostname}:3001/api/users/${window.editingUserId}`, {
+        res = await fetch(`${window.API_BASE}/api/users/${window.editingUserId}`, {
           method: 'PUT',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({
@@ -211,7 +211,7 @@ export function initUserModal() {
         });
         window.editingUserId = null;
       } else {
-        res = await fetch('http://' + window.location.hostname + ':3001/api/users', {
+        res = await fetch(window.API_BASE + '/api/users', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({
@@ -261,7 +261,7 @@ async function deleteUser(id) {
   if (!confirmDelete) return;
 
   try {
-    const res = await fetch(`http://${window.location.hostname}:3001/api/users/${id}`, {
+    const res = await fetch(`${window.API_BASE}/api/users/${id}`, {
       method: 'DELETE',
     });
     const data = await res.json();
@@ -279,7 +279,7 @@ async function deleteUser(id) {
 }
 
 async function editUser(id) {
-  const res = await fetch(`http://${window.location.hostname}:3001/api/users/${id}`);
+  const res = await fetch(`${window.API_BASE}/api/users/${id}`);
   const user = await res.json();
 
   window.editingUserId = id;

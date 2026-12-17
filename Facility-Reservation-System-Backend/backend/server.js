@@ -1,6 +1,7 @@
 const express = require('express');
 const cors = require('cors');
 const dotenv = require('dotenv');
+const path = require('path');
 
 dotenv.config();
 
@@ -11,6 +12,10 @@ const app = express();
 // ===============================
 app.use(cors());
 app.use(express.json());
+
+// Serve the frontend static files from the sibling folder so one service
+// hosts both the API and the UI (e.g. a single Render web service).
+app.use(express.static(path.join(__dirname, '../../Facility-Reservation-System-Frontend/public')));
 
 // ===============================
 // ROUTES

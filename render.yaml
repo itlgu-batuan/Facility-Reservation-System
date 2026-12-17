@@ -1,0 +1,25 @@
+services:
+  - type: web
+    name: facility-reservation-system
+    env: node
+    rootDir: Facility-Reservation-System-Backend/backend
+    buildCommand: npm install
+    startCommand: npm start
+    envVars:
+      - key: NODE_VERSION
+        value: 18
+      - key: PORT
+        value: 3001
+      - key: DB_HOST
+        sync: false
+      - key: DB_PORT
+        value: "3306"
+      - key: DB_USER
+        sync: false
+      - key: DB_PASSWORD
+        sync: false
+      - key: DB_NAME
+        value: facility_reservation_db
+      - key: FRONTEND_URL
+        sync: false
+        description: Public URL of this service (e.g. https://facility-reservation.onrender.com). Set after first deploy so CORS allows it.

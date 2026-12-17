@@ -1,7 +1,7 @@
 import { escapeHtml, formatDateOnly, showToast } from './utils.js';
 import { formatPeso, parseGymFeeDetails } from './gymnasiumFees.js';
 
-const API_BASE = 'http://' + window.location.hostname + ':3001';
+const API_BASE = window.API_BASE || window.location.origin;
 
 function formatTimestamp(ts) {
   if (!ts) return '—';
