@@ -326,7 +326,7 @@ function renderRecentConfirmedTable(items) {
   if (!Array.isArray(items) || items.length === 0) {
     tbody.innerHTML = `
       <tr>
-        <td colspan="5" class="px-5 py-10 text-center text-sm text-slate-500">
+        <td colspan="5" class="px-6 py-10 text-center text-sm text-slate-500">
           No confirmed reservations found yet.
         </td>
       </tr>
@@ -395,7 +395,7 @@ function renderRecentConfirmedTable(items) {
         <td class="px-6 py-3.5 text-center text-sm text-slate-600">
           ${escapeHtml(item.res_facility || '')}
         </td>
-        <td class="px-6 py-3.5 whitespace-nowrap text-center text-sm text-slate-600">
+        <td class="px-6 py-3.5 text-center text-sm text-slate-600 whitespace-nowrap">
           ${escapeHtml(dateText)}
         </td>
         <td class="px-6 py-3.5 text-center">
@@ -404,7 +404,7 @@ function renderRecentConfirmedTable(items) {
           </span>
         </td>
         <td class="w-[1%] whitespace-nowrap px-6 py-3.5">
-          <div class="flex flex-wrap items-center justify-center gap-2">
+          <div class="flex flex-wrap items-center gap-2">
             ${actionButtons.join('')}
           </div>
         </td>
