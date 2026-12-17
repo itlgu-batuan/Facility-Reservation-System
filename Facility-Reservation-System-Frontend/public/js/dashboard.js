@@ -360,11 +360,32 @@ function renderRecentConfirmedTable(items) {
       : new Date(parsed.getFullYear(), parsed.getMonth(), parsed.getDate());
   }
 
+  const role = String(localStorage.getItem('role') || '').trim().toLowerCase();
+  const canOpenPermit = role === 'super admin' || role === 'admin';
+  const canOpenReceipt = role === 'super admin' || role === 'collecting officer';
+
   tbody.innerHTML = items.map((item) => {
     const dt = parseToLocalDate(item.date_of_use);
     const dateText = dt
       ? dt.toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' })
       : '—';
+
+    const resId = escapeHtml(String(item.res_id ?? ''));
+    const actionButtons = [];
+    if (canOpenPermit) {
+      actionButtons.push(
+        `<button type="button" class="permit-btn inline-flex items-center gap-1.5 rounded-lg bg-amber-50 px-3 py-1.5 text-xs font-semibold text-amber-700 ring-1 ring-inset ring-amber-200 transition hover:bg-amber-100" data-id="${resId}">
+          Mayor's Permit
+        </button>`
+      );
+    }
+    if (canOpenReceipt) {
+      actionButtons.push(
+        `<button type="button" class="receipt-btn inline-flex items-center gap-1.5 rounded-lg bg-emerald-50 px-3 py-1.5 text-xs font-semibold text-emerald-700 ring-1 ring-inset ring-emerald-200 transition hover:bg-emerald-100" data-id="${resId}">
+          Receipt
+        </button>`
+      );
+    }
 
     return `
       <tr class="table-row">
@@ -383,19 +404,28 @@ function renderRecentConfirmedTable(items) {
           </span>
         </td>
         <td class="px-5 py-3.5 whitespace-nowrap">
-          <button type="button" class="receipt-btn inline-flex items-center gap-1.5 rounded-lg bg-emerald-50 px-3 py-1.5 text-xs font-semibold text-emerald-700 ring-1 ring-inset ring-emerald-200 transition hover:bg-emerald-100" data-id="${escapeHtml(String(item.res_id ?? ''))}">
-            Receipt
-          </button>
+          <div class="flex flex-wrap items-center gap-2">
+            ${actionButtons.join('')}
+          </div>
         </td>
       </tr>
     `;
   }).join('');
 
+  tbody.querySelectorAll('.permit-btn').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const item = items.find((i) => String(i.res_id) === String(btn.dataset.id));
+      if (item && window.LguReceipt) {
+        window.LguReceipt.openPermitForReservation(item);
+      }
+    });
+  });
+
   tbody.querySelectorAll('.receipt-btn').forEach((btn) => {
     btn.addEventListener('click', () => {
       const item = items.find((i) => String(i.res_id) === String(btn.dataset.id));
       if (item && window.LguReceipt) {
-        window.LguReceipt.openForReservation(item);
+        window.LguReceipt.openReceiptForReservation(item);
       }
     });
   });

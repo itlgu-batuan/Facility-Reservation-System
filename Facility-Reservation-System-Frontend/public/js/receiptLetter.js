@@ -177,7 +177,10 @@
     return rows;
   }
 
-  function buildHtml(data) {
+  function buildHtml(data, mode) {
+    var view = (mode === 'permit' || mode === 'receipt') ? mode : 'both';
+    var page1 = '';
+    var page2 = '';
     var permitDay = ordinal(data.permitDate.getDate());
     var permitMonth = data.permitDate.toLocaleDateString('en-US', { month: 'long' });
     var permitYear = data.permitDate.getFullYear();
@@ -231,7 +234,7 @@
       '@media print{.no-print{display:none!important}body{background:#fff}.sheet{margin:0;box-shadow:none;width:auto;min-height:auto}}' +
       '@page{size:Letter portrait;margin:0}';
 
-    var page1 =
+    page1 =
       '<div class="sheet permit">' +
       '<img class="letterhead" src="' + LETTERHEAD + '" alt="Municipality of Batuan letterhead" onerror="this.style.display=\'none\'">' +
       '<div class="sheet-body">' +
@@ -247,7 +250,11 @@
       '</div>' +
       '</div>';
 
-    var page2 =
+    var receiptFoot = view === 'both'
+      ? 'Page 2 of 2 — Billing receipt for the applied package and other charges. Please present this copy together with the Mayor&rsquo;s Permit (Page 1) when claiming the facility.'
+      : 'Billing receipt for the applied package and other charges. Please present this copy together with the Mayor&rsquo;s Permit when claiming the facility.';
+
+    page2 =
       '<div class="sheet">' +
       '<img class="letterhead" src="' + LETTERHEAD + '" alt="Municipality of Batuan letterhead" onerror="this.style.display=\'none\'">' +
       '<div class="sheet-body">' +
@@ -270,21 +277,43 @@
       '<div class="words"><div class="k">Amount in Words</div>' + esc(data.amountInWords) + ' Pesos Only</div>' +
       '<div class="sign"><div><div class="line">' + esc(data.collector) + '<div class="role">Collecting Officer</div></div></div>' +
       '<div><div class="line">Received Payment<div class="role">LGU Batuan &middot; Facility Reservation System</div></div></div></div>' +
-      '<div class="foot">Page 2 of 2 — Billing receipt for the applied package and other charges. Please present this copy together with the Mayor&rsquo;s Permit (Page 1) when claiming the facility.</div>' +
+      '<div class="foot">' + receiptFoot + '</div>' +
       '</div>' +
       '</div>';
 
+    var docTitle = view === 'permit'
+      ? 'Mayor\'s Permit — ' + esc(data.controlNumber)
+      : view === 'receipt'
+        ? 'Official Receipt — ' + esc(data.controlNumber)
+        : 'Mayor\'s Permit &amp; Receipt — ' + esc(data.controlNumber);
+    var toolbarTitle = view === 'permit'
+      ? 'Mayor\'s Permit — Letter (8.5&Prime; &times; 11&Prime;)'
+      : view === 'receipt'
+        ? 'Official Receipt — Letter (8.5&Prime; &times; 11&Prime;)'
+        : 'Mayor\'s Permit &amp; Receipt — Letter (8.5&Prime; &times; 11&Prime;)';
+    var toolbarHint = view === 'permit'
+      ? 'Mayor&rsquo;s Permit. Print on Letter paper or download PDF.'
+      : view === 'receipt'
+        ? 'Official billing receipt. Print on Letter paper or download PDF.'
+        : 'Page 1: Permit &middot; Page 2: Billing receipt. Download PDF or Print on Letter paper.';
+    var pdfName = view === 'permit'
+      ? 'MayorsPermit-' + esc(data.controlNumber) + '.pdf'
+      : view === 'receipt'
+        ? 'OfficialReceipt-' + esc(data.controlNumber) + '.pdf'
+        : 'MayorsPermit-Receipt-' + esc(data.controlNumber) + '.pdf';
+    var bundle = view === 'permit' ? page1 : (view === 'receipt' ? page2 : page1 + page2);
+
     return '<!doctype html><html lang="en"><head><meta charset="utf-8">' +
       '<meta name="viewport" content="width=device-width, initial-scale=1">' +
-      '<title>Mayor\'s Permit &amp; Receipt — ' + esc(data.controlNumber) + '</title>' +
+      '<title>' + docTitle + '</title>' +
       '<script src="' + window.API_BASE + '/js/vendor/html2pdf.bundle.min.js"></script>' +
       '<style>' + css + '</style></head><body>' +
-      '<div class="toolbar no-print"><div><div class="title">Mayor\'s Permit &amp; Receipt — Letter (8.5&Prime; &times; 11&Prime;)</div>' +
-      '<div class="hint">Page 1: Permit &middot; Page 2: Billing receipt. Download PDF or Print on Letter paper.</div></div>' +
+      '<div class="toolbar no-print"><div><div class="title">' + toolbarTitle + '</div>' +
+      '<div class="hint">' + toolbarHint + '</div></div>' +
       '<div class="actions"><button type="button" class="btn-pdf" id="btnDownload">Download PDF</button>' +
       '<button type="button" class="btn-print" id="btnPrint">Print</button>' +
       '<button type="button" class="btn-close" id="btnClose">Close</button></div></div>' +
-      '<div id="permitBundle">' + page1 + page2 + '</div>' +
+      '<div id="permitBundle">' + bundle + '</div>' +
       '<script>' +
       'document.getElementById("btnPrint").addEventListener("click",function(){window.print();});' +
       'document.getElementById("btnClose").addEventListener("click",function(){window.close();});' +
@@ -293,7 +322,7 @@
       'if(!window.html2pdf){alert("PDF generator is still loading. Please try again in a moment.");return;}' +
       'btn.disabled=true;btn.textContent="Preparing PDF...";' +
       'var el=document.getElementById("permitBundle");' +
-      'var opt={margin:0,filename:"MayorsPermit-Receipt-' + esc(data.controlNumber) + '.pdf",' +
+      'var opt={margin:0,filename:"' + pdfName + '",' +
       'image:{type:"jpeg",quality:0.98},html2canvas:{scale:2,useCORS:true},' +
       'jsPDF:{unit:"in",format:"letter",orientation:"portrait"},pagebreak:{mode:["css","legacy"]}};' +
       'html2pdf().set(opt).from(el).save().then(function(){btn.disabled=false;btn.textContent="Download PDF";})' +
@@ -302,14 +331,14 @@
       '<\/script></body></html>';
   }
 
-  function openPreview(data) {
+  function openPreview(data, mode) {
     var win = window.open('', '_blank');
     if (!win) {
-      alert('Popup blocked. Please allow popups for this site to view the permit and receipt.');
+      alert('Popup blocked. Please allow popups for this site to view the document.');
       return;
     }
     win.document.open();
-    win.document.write(buildHtml(data));
+    win.document.write(buildHtml(data, mode));
     win.document.close();
   }
 
@@ -319,7 +348,7 @@
     return res.json();
   }
 
-  async function openForReservation(reservation) {
+  async function openForReservationMode(reservation, mode) {
     try {
       var payment = null;
       if (reservation.res_id != null) {
@@ -339,19 +368,33 @@
         }
         payment = { facility_fee: fee, amount_paid: fee };
       }
-      openPreview(normalize(reservation, payment));
+      openPreview(normalize(reservation, payment), mode);
     } catch (err) {
       console.error(err);
-      alert('Unable to load permit and receipt details. Please check that the backend is running.');
+      alert('Unable to load document details. Please check that the backend is running.');
     }
   }
 
-  function openForPayment(payment) {
-    openPreview(normalize(payment, payment));
+  function openForReservation(reservation) {
+    return openForReservationMode(reservation, 'both');
+  }
+
+  function openPermitForReservation(reservation) {
+    return openForReservationMode(reservation, 'permit');
+  }
+
+  function openReceiptForReservation(reservation) {
+    return openForReservationMode(reservation, 'receipt');
+  }
+
+  function openForPayment(payment, mode) {
+    openPreview(normalize(payment, payment), mode || 'both');
   }
 
   window.LguReceipt = {
     openForReservation: openForReservation,
+    openPermitForReservation: openPermitForReservation,
+    openReceiptForReservation: openReceiptForReservation,
     openForPayment: openForPayment
   };
 })();
