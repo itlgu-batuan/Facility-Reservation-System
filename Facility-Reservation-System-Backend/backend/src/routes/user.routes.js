@@ -180,7 +180,37 @@ router.put('/:id/password', async (req, res) => {
 // DELETE USER
 router.delete('/:id', async (req, res) => {
   try {
-    await db.query("DELETE FROM users WHERE user_id = ?", [req.params.id]);
+    const targetId = String(req.params.id);
+    const actorId = req.headers['x-actor-id'] != null ? String(req.headers['x-actor-id']) : null;
+
+    if (actorId && actorId === targetId) {
+      return res.status(403).json({
+        success: false,
+        message: 'You cannot delete your own currently logged-in account. Another Super Admin must delete it.'
+      });
+    }
+
+    const [targetRows] = await db.query(
+      'SELECT user_id, user_type FROM users WHERE user_id = ?',
+      [targetId]
+    );
+    if (!targetRows.length) {
+      return res.status(404).json({ success: false, message: 'User not found' });
+    }
+
+    if (String(targetRows[0].user_type || '').trim().toLowerCase() === 'super admin') {
+      const [superAdmins] = await db.query(
+        "SELECT COUNT(*) AS count FROM users WHERE LOWER(TRIM(user_type)) = 'super admin'"
+      );
+      if ((superAdmins[0]?.count || 0) <= 1) {
+        return res.status(400).json({
+          success: false,
+          message: 'Cannot delete the last remaining Super Admin account.'
+        });
+      }
+    }
+
+    await db.query("DELETE FROM users WHERE user_id = ?", [targetId]);
     res.json({ success: true });
   } catch (err) {
     res.status(500).json({ success: false, message: err.message });

@@ -80,8 +80,20 @@ export async function renderUsersTable() {
       return;
     }
 
+    const currentUserId = localStorage.getItem('userId');
+    const currentUsername = localStorage.getItem('username');
+
     tbody.innerHTML = filtered
-      .map((user) => `
+      .map((user) => {
+        const isCurrentUser =
+          (currentUserId && String(user.user_id) === String(currentUserId)) ||
+          (!currentUserId && currentUsername && String(user.user_name) === String(currentUsername));
+
+        const deleteBtnHtml = isCurrentUser
+          ? `<button type="button" disabled title="You cannot delete your own currently logged-in account. Another Super Admin must delete it." class="inline-flex items-center rounded-lg bg-slate-100 px-3 py-1.5 text-xs font-semibold text-slate-400 ring-1 ring-inset ring-slate-200 cursor-not-allowed opacity-60">Delete</button>`
+          : `<button class="delete-btn inline-flex items-center rounded-lg bg-rose-50 px-3 py-1.5 text-xs font-semibold text-rose-700 ring-1 ring-inset ring-rose-200 hover:bg-rose-100 transition" data-id="${user.user_id}" data-username="${escapeHtml(user.user_name)}">Delete</button>`;
+
+        return `
         <tr class="table-row">
           <td class="px-6 py-4 text-sm font-bold text-slate-700">#${escapeHtml(user.user_id)}</td>
           <td class="px-6 py-4">
@@ -113,11 +125,12 @@ export async function renderUsersTable() {
           <td class="px-6 py-4 whitespace-nowrap">
             <div class="flex items-center gap-2">
               <button class="edit-btn inline-flex items-center rounded-lg bg-blue-50 px-3 py-1.5 text-xs font-semibold text-blue-700 ring-1 ring-inset ring-blue-200 hover:bg-blue-100 transition" data-id="${user.user_id}">Edit</button>
-              <button class="delete-btn inline-flex items-center rounded-lg bg-rose-50 px-3 py-1.5 text-xs font-semibold text-rose-700 ring-1 ring-inset ring-rose-200 hover:bg-rose-100 transition" data-id="${user.user_id}">Delete</button>
+              ${deleteBtnHtml}
             </div>
           </td>
         </tr>
-      `)
+      `;
+      })
       .join('');
   } catch (err) {
     console.error(err);
@@ -256,21 +269,36 @@ export function initUsersPage() {
   renderUsersTable();
 }
 
-async function deleteUser(id) {
+async function deleteUser(id, username) {
+  const currentUserId = localStorage.getItem('userId');
+  const currentUsername = localStorage.getItem('username');
+  const isCurrentUser =
+    (currentUserId && String(id) === String(currentUserId)) ||
+    (!currentUserId && currentUsername && username && String(username) === String(currentUsername));
+
+  if (isCurrentUser) {
+    showToast('You cannot delete your own currently logged-in account. Another Super Admin must delete it.', 'error');
+    return;
+  }
+
   const confirmDelete = confirm('Are you sure you want to delete this user?');
   if (!confirmDelete) return;
 
   try {
+    const headers = {};
+    if (currentUserId) headers['X-Actor-Id'] = currentUserId;
+
     const res = await fetch(`${window.API_BASE}/api/users/${id}`, {
       method: 'DELETE',
+      headers,
     });
     const data = await res.json();
 
-    if (data.success) {
+    if (res.ok && data.success) {
       showToast('User deleted successfully.', 'success');
       renderUsersTable();
     } else {
-      showToast('Failed to delete user.', 'error');
+      showToast(data.message || 'Failed to delete user.', 'error');
     }
   } catch (err) {
     console.error(err);
@@ -309,7 +337,7 @@ document.addEventListener('click', (e) => {
 
   const deleteBtn = e.target.closest('.delete-btn');
   if (deleteBtn) {
-    deleteUser(deleteBtn.dataset.id);
+    deleteUser(deleteBtn.dataset.id, deleteBtn.dataset.username);
     return;
   }
 
