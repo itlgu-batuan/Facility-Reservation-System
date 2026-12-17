@@ -90,7 +90,7 @@ export async function renderUsersTable() {
           (!currentUserId && currentUsername && String(user.user_name) === String(currentUsername));
 
         const deleteBtnHtml = isCurrentUser
-          ? `<button type="button" disabled title="You cannot delete your own currently logged-in account. Another Super Admin must delete it." class="inline-flex items-center rounded-lg bg-slate-100 px-3 py-1.5 text-xs font-semibold text-slate-400 ring-1 ring-inset ring-slate-200 cursor-not-allowed opacity-60">Delete</button>`
+          ? ''
           : `<button class="delete-btn inline-flex items-center rounded-lg bg-rose-50 px-3 py-1.5 text-xs font-semibold text-rose-700 ring-1 ring-inset ring-rose-200 hover:bg-rose-100 transition" data-id="${user.user_id}" data-username="${escapeHtml(user.user_name)}">Delete</button>`;
 
         return `
