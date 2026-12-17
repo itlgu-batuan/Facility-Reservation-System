@@ -5,6 +5,7 @@ services:
     rootDir: Facility-Reservation-System-Backend/backend
     buildCommand: npm install
     startCommand: npm start
+    autoDeploy: true
     envVars:
       - key: NODE_VERSION
         value: 18
