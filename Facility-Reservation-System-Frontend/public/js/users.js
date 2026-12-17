@@ -99,9 +99,16 @@ export async function renderUsersTable() {
 
     tbody.innerHTML = filtered
       .map((user) => {
-        const deleteBtnHtml = isLoggedInUser(user)
+        const isCurrentUserRow = isLoggedInUser(user);
+        const deleteBtnHtml = isCurrentUserRow
           ? ''
           : `<button class="delete-btn inline-flex items-center rounded-lg bg-rose-50 px-3 py-1.5 text-xs font-semibold text-rose-700 ring-1 ring-inset ring-rose-200 hover:bg-rose-100 transition" data-id="${user.user_id}" data-username="${escapeHtml(user.user_name)}">Delete</button>`;
+        const actionsWrapperClass = isCurrentUserRow
+          ? 'flex w-full items-center gap-2'
+          : 'flex items-center gap-2';
+        const editBtnClass = isCurrentUserRow
+          ? 'edit-btn inline-flex flex-1 items-center justify-center rounded-lg bg-blue-50 px-3 py-1.5 text-xs font-semibold text-blue-700 ring-1 ring-inset ring-blue-200 hover:bg-blue-100 transition'
+          : 'edit-btn inline-flex items-center rounded-lg bg-blue-50 px-3 py-1.5 text-xs font-semibold text-blue-700 ring-1 ring-inset ring-blue-200 hover:bg-blue-100 transition';
 
         return `
         <tr class="table-row">
@@ -133,8 +140,8 @@ export async function renderUsersTable() {
             </div>
           </td>
           <td class="px-6 py-4 whitespace-nowrap">
-            <div class="flex items-center gap-2">
-              <button class="edit-btn inline-flex items-center rounded-lg bg-blue-50 px-3 py-1.5 text-xs font-semibold text-blue-700 ring-1 ring-inset ring-blue-200 hover:bg-blue-100 transition" data-id="${user.user_id}">Edit</button>
+            <div class="${actionsWrapperClass}">
+              <button class="${editBtnClass}" data-id="${user.user_id}">Edit</button>
               ${deleteBtnHtml}
             </div>
           </td>
