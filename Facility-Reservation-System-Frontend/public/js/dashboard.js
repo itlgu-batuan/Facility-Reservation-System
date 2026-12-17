@@ -3,7 +3,7 @@ import { initFacilityAddonsPage } from './facilityAddons.js';
 import { initFacilitiesPage } from './facilities.js';
 import { initPaymentCollectionPage } from './paymentCollection.js';
 import { initReservationsPage } from './reservations.js';
-import { initUsersPage } from './users.js';
+import { initUsersPage } from './users.js?v=20261217';
 import { loadDashboardStats } from './dashboardStats.js';
 import { formatDate, escapeHtml, getStatusClass, showToast } from './utils.js';
 

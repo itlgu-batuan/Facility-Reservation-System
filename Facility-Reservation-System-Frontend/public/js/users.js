@@ -48,6 +48,23 @@ function initUserFilters() {
   }
 }
 
+function getCurrentUserIdentity() {
+  return {
+    id: String(localStorage.getItem('userId') || '').trim(),
+    username: String(localStorage.getItem('username') || '').trim().toLowerCase(),
+  };
+}
+
+function isLoggedInUser(user) {
+  const current = getCurrentUserIdentity();
+  const userId = String(user?.user_id ?? '').trim();
+  const userName = String(user?.user_name ?? '').trim().toLowerCase();
+
+  if (current.id && userId && current.id === userId) return true;
+  if (current.username && userName && current.username === userName) return true;
+  return false;
+}
+
 export async function renderUsersTable() {
   const tbody = document.getElementById('usersTableBody');
   if (!tbody) return;
@@ -80,16 +97,9 @@ export async function renderUsersTable() {
       return;
     }
 
-    const currentUserId = localStorage.getItem('userId');
-    const currentUsername = localStorage.getItem('username');
-
     tbody.innerHTML = filtered
       .map((user) => {
-        const isCurrentUser =
-          (currentUserId && String(user.user_id) === String(currentUserId)) ||
-          (!currentUserId && currentUsername && String(user.user_name) === String(currentUsername));
-
-        const deleteBtnHtml = isCurrentUser
+        const deleteBtnHtml = isLoggedInUser(user)
           ? ''
           : `<button class="delete-btn inline-flex items-center rounded-lg bg-rose-50 px-3 py-1.5 text-xs font-semibold text-rose-700 ring-1 ring-inset ring-rose-200 hover:bg-rose-100 transition" data-id="${user.user_id}" data-username="${escapeHtml(user.user_name)}">Delete</button>`;
 
@@ -270,13 +280,12 @@ export function initUsersPage() {
 }
 
 async function deleteUser(id, username) {
-  const currentUserId = localStorage.getItem('userId');
-  const currentUsername = localStorage.getItem('username');
-  const isCurrentUser =
-    (currentUserId && String(id) === String(currentUserId)) ||
-    (!currentUserId && currentUsername && username && String(username) === String(currentUsername));
+  const current = getCurrentUserIdentity();
+  const isCurrentUserAccount =
+    (current.id && String(id) === current.id) ||
+    (current.username && String(username || '').trim().toLowerCase() === current.username);
 
-  if (isCurrentUser) {
+  if (isCurrentUserAccount) {
     showToast('You cannot delete your own currently logged-in account. Another Super Admin must delete it.', 'error');
     return;
   }
@@ -286,7 +295,7 @@ async function deleteUser(id, username) {
 
   try {
     const headers = {};
-    if (currentUserId) headers['X-Actor-Id'] = currentUserId;
+    if (current.id) headers['X-Actor-Id'] = current.id;
 
     const res = await fetch(`${window.API_BASE}/api/users/${id}`, {
       method: 'DELETE',
