@@ -389,22 +389,22 @@ function renderRecentConfirmedTable(items) {
 
     return `
       <tr class="table-row">
-        <td class="px-6 py-3.5 text-sm font-semibold text-slate-800">
+        <td class="px-6 py-3.5 text-center text-sm font-semibold text-slate-800">
           ${escapeHtml(item.res_fullname || '')}
         </td>
-        <td class="px-6 py-3.5 text-sm text-slate-600">
+        <td class="px-6 py-3.5 text-center text-sm text-slate-600">
           ${escapeHtml(item.res_facility || '')}
         </td>
-        <td class="px-6 py-3.5 text-sm text-slate-600 whitespace-nowrap">
+        <td class="px-6 py-3.5 whitespace-nowrap text-center text-sm text-slate-600">
           ${escapeHtml(dateText)}
         </td>
-        <td class="px-6 py-3.5">
+        <td class="px-6 py-3.5 text-center">
           <span class="${getStatusClass(item.status || '')}">
             ${escapeHtml(item.status || '')}
           </span>
         </td>
         <td class="w-[1%] whitespace-nowrap px-6 py-3.5">
-          <div class="flex flex-wrap items-center gap-2">
+          <div class="flex flex-wrap items-center justify-center gap-2">
             ${actionButtons.join('')}
           </div>
         </td>
