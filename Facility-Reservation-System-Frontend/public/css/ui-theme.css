@@ -338,6 +338,26 @@ body.dashboard-body :focus-visible {
   outline-offset: 2px;
 }
 
+/* Official Receipt OR- field: match the emerald focus treatment of other inputs */
+body.dashboard-body .or-receipt-field {
+  transition: border-color 0.2s ease, box-shadow 0.2s ease;
+}
+body.dashboard-body .or-receipt-field:focus-within {
+  border-color: var(--emerald-500) !important;
+  box-shadow: 0 0 0 4px rgba(16, 185, 129, 0.16) !important;
+}
+body.dashboard-body .or-receipt-field input,
+body.dashboard-body .or-receipt-field input:focus,
+html[data-theme="dark"] body.dashboard-body .or-receipt-field input,
+html[data-theme="dark"] body.dashboard-body .or-receipt-field input:focus {
+  border: 0 !important;
+  border-radius: 0 !important;
+  background-color: transparent !important;
+  box-shadow: none !important;
+  transform: none !important;
+  outline: none !important;
+}
+
 /* ---------- Modals: entrance pop + spinning close buttons ---------- */
 body.dashboard-body div.fixed.inset-0.z-50.flex:not(#dateReservationsModal) {
   animation: fadeIn 0.22s ease backwards;
