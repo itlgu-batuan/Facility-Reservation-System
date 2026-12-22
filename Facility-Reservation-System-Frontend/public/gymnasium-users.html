@@ -12,7 +12,7 @@
     <script src="./js/tailwind-cdn.js"></script>
     <link rel="stylesheet" href="./css/styles.css">
     <link rel="stylesheet" href="./css/ui-theme.css">
-    <script type="module" defer src="js/dashboard.js?v=20261222-2"></script>
+    <script type="module" defer src="js/dashboard.js?v=20261222-3"></script>
     <script src="./js/uiMotion.js"></script>
   </head>
   <body class="dashboard-body text-slate-900" data-page="gymnasium-users">
@@ -106,14 +106,14 @@
                       <span class="rounded-full bg-slate-100 px-2.5 py-0.5 text-[11px] font-bold uppercase tracking-[0.12em] text-slate-500">Read only</span>
                       <span id="gymnasiumUsersCount" class="rounded-full bg-emerald-50 px-2.5 py-0.5 text-[11px] font-bold text-emerald-700 ring-1 ring-inset ring-emerald-200">0 users</span>
                     </div>
-                    <p class="text-xs font-medium text-slate-500">People who have reserved the Municipal Gymnasium.</p>
+                    <p class="text-xs font-medium text-slate-500">People who manage the gymnasium (Gymnasium User accounts).</p>
                   </div>
 
                   <div class="relative w-full lg:w-80">
                     <input
                       id="gymnasiumUsersSearch"
                       type="search"
-                      placeholder="Search name or contact..."
+                      placeholder="Search name or username..."
                       class="w-full rounded-xl border border-slate-200 bg-white px-4 py-2.5 pl-10 text-sm outline-none transition placeholder:text-slate-400 focus:border-blue-500 focus:ring-4 focus:ring-blue-100"
                     >
                     <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" class="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400"><circle cx="11" cy="11" r="8"></circle><path d="m21 21-4.3-4.3"></path></svg>
@@ -122,20 +122,19 @@
               </div>
 
               <div class="overflow-x-auto">
-                <table class="min-w-[900px] w-full divide-y divide-slate-200">
+                <table class="min-w-[760px] w-full divide-y divide-slate-200">
                   <thead class="bg-slate-50">
                     <tr>
                       <th class="px-6 py-3.5 text-left text-xs font-bold uppercase tracking-[0.14em] text-slate-500">#</th>
                       <th class="px-6 py-3.5 text-left text-xs font-bold uppercase tracking-[0.14em] text-slate-500">Name</th>
-                      <th class="px-6 py-3.5 text-left text-xs font-bold uppercase tracking-[0.14em] text-slate-500">Contact</th>
-                      <th class="px-6 py-3.5 text-left text-xs font-bold uppercase tracking-[0.14em] text-slate-500">Reservations</th>
-                      <th class="px-6 py-3.5 text-left text-xs font-bold uppercase tracking-[0.14em] text-slate-500">Last Booking</th>
-                      <th class="px-6 py-3.5 text-left text-xs font-bold uppercase tracking-[0.14em] text-slate-500">Latest Status</th>
+                      <th class="px-6 py-3.5 text-left text-xs font-bold uppercase tracking-[0.14em] text-slate-500">Username</th>
+                      <th class="px-6 py-3.5 text-left text-xs font-bold uppercase tracking-[0.14em] text-slate-500">Role</th>
+                      <th class="px-6 py-3.5 text-left text-xs font-bold uppercase tracking-[0.14em] text-slate-500">Date Added</th>
                     </tr>
                   </thead>
                   <tbody id="gymnasiumUsersTableBody" class="divide-y divide-slate-100 bg-white">
                     <tr>
-                      <td colspan="6" class="px-6 py-10 text-center text-sm text-slate-500">Loading gymnasium users...</td>
+                      <td colspan="5" class="px-6 py-10 text-center text-sm text-slate-500">Loading gymnasium users...</td>
                     </tr>
                   </tbody>
                 </table>

@@ -1,61 +1,27 @@
-import { escapeHtml, getStatusClass } from './utils.js';
-import { isGymnasiumFacility } from './gymnasiumFees.js';
+import { escapeHtml } from './utils.js';
 
 const API_BASE = (window.API_BASE || window.location.origin) + '/api';
 
 let gymnasiumUsers = [];
 
-async function fetchJsonList(url) {
-  try {
-    const response = await fetch(url);
-    if (!response.ok) return [];
-    const data = await response.json();
-    return Array.isArray(data) ? data : [];
-  } catch (error) {
-    console.error(error);
-    return [];
+async function fetchGymnasiumUsers() {
+  const response = await fetch(`${API_BASE}/users/role/gymnasium`);
+
+  if (!response.ok) {
+    throw new Error('Failed to load gymnasium users');
   }
-}
 
-function getNormalizedKey(name, contact) {
-  const normalizedName = String(name || '')
-    .trim()
-    .toLowerCase()
-    .replace(/\s+/g, ' ');
-  const normalizedContact = String(contact || '').replace(/\D/g, '');
-  return `${normalizedName}|${normalizedContact}`;
-}
-
-function getRecordDate(record) {
-  return String(record.end_date_of_use || record.date_of_use || record.reservation_date || '').slice(0, 10);
-}
-
-function getRecordStatus(record) {
-  return String(record.reservation_status ?? record.status ?? record.display_status ?? '')
-    .trim()
-    .toLowerCase();
-}
-
-function getStatusInfo(status) {
-  if (status === 'completed') return { key: 'completed', label: 'Completed' };
-  if (status === 'confirmed' || status === 'approved') return { key: 'confirmed', label: 'Confirmed' };
-  if (status === 'pending') return { key: 'pending', label: 'Pending' };
-  if (status === 'approved for payment') return { key: 'approved for payment', label: 'Approved for Payment' };
-  if (status === 'archived') return { key: 'archived', label: 'Archived' };
-  if (status === 'cancelled' || status === 'canceled' || status === 'rejected') {
-    return { key: 'cancelled', label: 'Cancelled' };
-  }
-  if (!status) return { key: '', label: '—' };
-  return { key: status, label: status.charAt(0).toUpperCase() + status.slice(1) };
+  const users = await response.json();
+  return Array.isArray(users) ? users : [];
 }
 
 function formatDate(dateString) {
   if (!dateString) return '—';
 
-  const [y, m, d] = String(dateString).slice(0, 10).split('-').map(Number);
-  if (!y || !m || !d) return '—';
+  const date = new Date(dateString);
+  if (Number.isNaN(date.getTime())) return '—';
 
-  return new Date(y, m - 1, d).toLocaleDateString('en-US', {
+  return date.toLocaleDateString('en-US', {
     year: 'numeric',
     month: 'short',
     day: 'numeric',
@@ -74,67 +40,6 @@ function getInitials(name) {
   );
 }
 
-async function fetchGymnasiumUsers() {
-  const [active, history, archived] = await Promise.all([
-    fetchJsonList(`${API_BASE}/reservations`),
-    fetchJsonList(`${API_BASE}/history`),
-    fetchJsonList(`${API_BASE}/reservations?status=archived`),
-  ]);
-
-  const uniqueReservations = new Map();
-
-  [...active, ...history, ...archived].forEach((record) => {
-    if (!isGymnasiumFacility(record.res_facility)) return;
-
-    const recordKey =
-      record.res_id != null
-        ? `id:${record.res_id}`
-        : `raw:${record.res_fullname}|${record.date_of_use}|${record.start_time}`;
-
-    if (!uniqueReservations.has(recordKey)) {
-      uniqueReservations.set(recordKey, record);
-    }
-  });
-
-  const users = new Map();
-
-  uniqueReservations.forEach((record) => {
-    const name = String(record.res_fullname || '').trim();
-    if (!name) return;
-
-    const contact = String(record.contact || '').trim();
-    const key = getNormalizedKey(name, contact);
-    const date = getRecordDate(record);
-    const status = getRecordStatus(record);
-
-    const existing = users.get(key);
-    if (!existing) {
-      users.set(key, {
-        name,
-        contact,
-        count: 1,
-        lastDate: date,
-        lastStatus: status,
-      });
-      return;
-    }
-
-    existing.count += 1;
-    if (!existing.contact && contact) existing.contact = contact;
-    if (date && (!existing.lastDate || date > existing.lastDate)) {
-      existing.lastDate = date;
-      existing.lastStatus = status;
-    }
-  });
-
-  return Array.from(users.values()).sort((left, right) => {
-    if (left.lastDate !== right.lastDate) {
-      return String(right.lastDate || '').localeCompare(String(left.lastDate || ''));
-    }
-    return left.name.localeCompare(right.name);
-  });
-}
-
 function renderUserRows(users) {
   const tbody = document.getElementById('gymnasiumUsersTableBody');
   const countEl = document.getElementById('gymnasiumUsersCount');
@@ -148,7 +53,7 @@ function renderUserRows(users) {
   if (users.length === 0) {
     tbody.innerHTML = `
       <tr>
-        <td colspan="6" class="px-6 py-10 text-center text-slate-500">
+        <td colspan="5" class="px-6 py-10 text-center text-slate-500">
           No gymnasium users found.
         </td>
       </tr>
@@ -157,29 +62,25 @@ function renderUserRows(users) {
   }
 
   tbody.innerHTML = users
-    .map((user, index) => {
-      const statusInfo = getStatusInfo(user.lastStatus);
-
-      return `
-        <tr class="hover:bg-slate-50">
-          <td class="px-6 py-4 text-sm font-bold text-slate-500">#${index + 1}</td>
-          <td class="px-6 py-4">
-            <div class="flex items-center gap-3">
-              <span class="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-emerald-600 text-xs font-extrabold text-white shadow-sm">
-                ${escapeHtml(getInitials(user.name))}
-              </span>
-              <span class="text-sm font-semibold text-slate-800">${escapeHtml(user.name)}</span>
-            </div>
-          </td>
-          <td class="px-6 py-4 text-sm text-slate-600">${escapeHtml(user.contact || '—')}</td>
-          <td class="px-6 py-4 text-sm font-semibold text-slate-800">${user.count}</td>
-          <td class="px-6 py-4 text-sm text-slate-600 whitespace-nowrap">${escapeHtml(formatDate(user.lastDate))}</td>
-          <td class="px-6 py-4">
-            <span class="${getStatusClass(statusInfo.key)}">${escapeHtml(statusInfo.label)}</span>
-          </td>
-        </tr>
-      `;
-    })
+    .map((user, index) => `
+      <tr class="hover:bg-slate-50">
+        <td class="px-6 py-4 text-sm font-bold text-slate-500">#${index + 1}</td>
+        <td class="px-6 py-4">
+          <div class="flex items-center gap-3">
+            <span class="relative inline-flex h-9 w-9 shrink-0 items-center justify-center overflow-hidden rounded-full bg-emerald-600 text-xs font-extrabold text-white shadow-sm">
+              <span>${escapeHtml(getInitials(user.user_fullname))}</span>
+              <img src="${API_BASE}/users/${escapeHtml(user.user_id)}/profile-picture" alt="" loading="lazy" class="absolute inset-0 h-full w-full object-cover" onerror="this.remove()">
+            </span>
+            <span class="text-sm font-semibold text-slate-800">${escapeHtml(user.user_fullname || '—')}</span>
+          </div>
+        </td>
+        <td class="px-6 py-4 text-sm font-mono text-slate-600">${escapeHtml(user.user_name || '—')}</td>
+        <td class="px-6 py-4">
+          <span class="status-badge bg-emerald-50 text-emerald-700 ring-1 ring-inset ring-emerald-200">Gymnasium User</span>
+        </td>
+        <td class="px-6 py-4 text-sm text-slate-600 whitespace-nowrap">${escapeHtml(formatDate(user.created_at))}</td>
+      </tr>
+    `)
     .join('');
 }
 
@@ -193,7 +94,7 @@ function applySearch() {
   }
 
   const filtered = gymnasiumUsers.filter((user) =>
-    [user.name, user.contact].join(' ').toLowerCase().includes(keyword)
+    [user.user_fullname, user.user_name].join(' ').toLowerCase().includes(keyword)
   );
 
   renderUserRows(filtered);
@@ -217,7 +118,7 @@ export async function initGymnasiumUsersPage() {
     gymnasiumUsers = [];
     tbody.innerHTML = `
       <tr>
-        <td colspan="6" class="px-6 py-10 text-center text-red-600">
+        <td colspan="5" class="px-6 py-10 text-center text-red-600">
           Failed to load gymnasium users.
         </td>
       </tr>

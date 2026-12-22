@@ -59,6 +59,22 @@ router.post('/', async (req, res) => {
   }
 });
 
+// GET GYMNASIUM USERS (read-only, no passwords)
+router.get('/role/gymnasium', async (req, res) => {
+  try {
+    const [results] = await db.query(`
+      SELECT user_id, user_fullname, user_name, user_type, created_at
+      FROM users
+      WHERE LOWER(TRIM(user_type)) = 'gymnasium user'
+      ORDER BY user_fullname ASC
+    `);
+    res.json(results);
+  } catch (err) {
+    console.error(err);
+    res.status(500).json({ success: false, message: err.message });
+  }
+});
+
 // GET ONE USER
 router.get('/:id', async (req, res) => {
   try {
