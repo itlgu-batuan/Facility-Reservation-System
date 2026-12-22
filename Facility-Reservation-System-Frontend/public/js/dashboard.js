@@ -4,7 +4,7 @@ import { initFacilitiesPage } from './facilities.js';
 import { initGymnasiumHistoryPage } from './gymnasiumHistory.js?v=20261222-2';
 import { initGymnasiumSchedulePage } from './gymnasiumSchedule.js?v=20261222-1';
 import { initGymnasiumUsersPage } from './gymnasiumUsers.js?v=20261222-3';
-import { initPaymentCollectionPage } from './paymentCollection.js';
+import { initPaymentCollectionPage } from './paymentCollection.js?v=20261222-4';
 import { initReservationsPage } from './reservations.js';
 import { initUsersPage } from './users.js?v=20261222-1';
 import { loadDashboardStats } from './dashboardStats.js';

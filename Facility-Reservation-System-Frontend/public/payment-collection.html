@@ -12,7 +12,7 @@
     <script src="./js/tailwind-cdn.js"></script>
     <link rel="stylesheet" href="./css/styles.css">
     <link rel="stylesheet" href="./css/ui-theme.css">
-    <script type="module" defer src="js/dashboard.js?v=20261222-3"></script>
+    <script type="module" defer src="js/dashboard.js?v=20261222-4"></script>
     <script src="./js/uiMotion.js"></script>
     <script src="./js/receiptLetter.js"></script>
   </head>
@@ -112,9 +112,24 @@
           <main class="px-4 py-6 sm:px-6 lg:px-8 lg:py-7">
             <section class="table-card glass-card soft-shadow overflow-hidden rounded-2xl border border-slate-200">
               <div class="border-b border-slate-200 px-5 py-4 sm:px-6">
-                <div>
-                  <h3 class="text-base font-extrabold tracking-tight text-slate-900 sm:text-lg">Approved for Payment</h3>
-                  <p class="text-xs font-medium text-slate-500">Collect payments for reservations awaiting settlement.</p>
+                <div class="flex flex-col gap-4 lg:flex-row lg:items-center lg:justify-between">
+                  <div>
+                    <div class="flex flex-wrap items-center gap-2">
+                      <h3 class="text-base font-extrabold tracking-tight text-slate-900 sm:text-lg">Approved for Payment</h3>
+                      <span id="paymentCollectionCount" class="rounded-full bg-sky-50 px-2.5 py-0.5 text-[11px] font-bold text-sky-700 ring-1 ring-inset ring-sky-200">0 reservations</span>
+                    </div>
+                    <p class="text-xs font-medium text-slate-500">Collect payments for reservations awaiting settlement.</p>
+                  </div>
+
+                  <div class="relative w-full lg:w-80">
+                    <input
+                      id="paymentSearch"
+                      type="search"
+                      placeholder="Search by name, contact, control #..."
+                      class="w-full rounded-xl border border-slate-200 bg-white px-4 py-2.5 pl-10 text-sm outline-none transition placeholder:text-slate-400 focus:border-blue-500 focus:ring-4 focus:ring-blue-100"
+                    >
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" class="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400"><circle cx="11" cy="11" r="8"></circle><path d="m21 21-4.3-4.3"></path></svg>
+                  </div>
                 </div>
               </div>
 

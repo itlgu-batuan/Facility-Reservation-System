@@ -43,6 +43,7 @@ const paymentState = {
   facilities: [],
   addons: [],
   selectedReservation: null,
+  search: '',
 };
 
 function normalizeStatus(value) {
@@ -421,6 +422,76 @@ async function updateReservationStatus(reservation, gymFeeDetailsPayload) {
   });
 }
 
+function getPaymentSearchKeyword() {
+  const searchInput = document.getElementById('paymentSearch');
+  return String(searchInput?.value ?? paymentState.search ?? '').trim().toLowerCase();
+}
+
+function matchesPaymentSearch(reservation, keyword) {
+  if (!keyword) return true;
+
+  return [
+    reservation.res_fullname,
+    reservation.contact,
+    reservation.control_number,
+    reservation.res_facility,
+    reservation.purpose,
+    reservation.date_of_use,
+  ]
+    .join(' ')
+    .toLowerCase()
+    .includes(keyword);
+}
+
+function renderPaymentCollectionTable() {
+  const tbody = document.getElementById('paymentCollectionTableBody');
+  if (!tbody) return;
+
+  const approvedReservations = paymentState.reservations.filter((reservation) => normalizeStatus(reservation.status) === 'approved for payment');
+  const keyword = getPaymentSearchKeyword();
+  const filteredReservations = approvedReservations.filter((reservation) => matchesPaymentSearch(reservation, keyword));
+  const countEl = document.getElementById('paymentCollectionCount');
+
+  if (countEl) {
+    countEl.textContent = `${filteredReservations.length} reservation${filteredReservations.length === 1 ? '' : 's'}`;
+  }
+
+  if (approvedReservations.length === 0) {
+    tbody.innerHTML = `
+      <tr>
+        <td colspan="10" class="px-6 py-10 text-center text-sm text-slate-500">No reservations are currently approved for payment.</td>
+      </tr>
+    `;
+    return;
+  }
+
+  if (filteredReservations.length === 0) {
+    tbody.innerHTML = `
+      <tr>
+        <td colspan="10" class="px-6 py-10 text-center text-sm text-slate-500">No reservations match your search.</td>
+      </tr>
+    `;
+    return;
+  }
+
+  tbody.innerHTML = filteredReservations.map((reservation) => `
+    <tr>
+      <td class="px-6 py-4 font-semibold text-slate-700">${escapeHtml(String(getReservationControlNumber(reservation)))}</td>
+      <td class="px-6 py-4 text-slate-700">${escapeHtml(reservation.res_fullname ?? '')}</td>
+      <td class="px-6 py-4 text-slate-700">${escapeHtml(String(getReservationContact(reservation)))}</td>
+      <td class="px-6 py-4 text-slate-700">${escapeHtml(String(getReservationFacilityName(reservation)))}</td>
+      <td class="px-6 py-4 text-slate-700">${escapeHtml(reservation.purpose ?? '')}</td>
+      <td class="px-6 py-4 text-slate-700">${escapeHtml(formatDisplayDate(reservation.date_of_use ?? reservation.reservation_date))}</td>
+      <td class="px-6 py-4 text-slate-700">${escapeHtml(formatDisplayTime(reservation.start_time))}</td>
+      <td class="px-6 py-4 text-slate-700">${escapeHtml(formatDisplayTime(reservation.end_time))}</td>
+      <td class="px-6 py-4"><span class="status-badge bg-sky-100 text-sky-700">Approved for Payment</span></td>
+      <td class="px-6 py-4 whitespace-nowrap">
+        <button class="collect-payment-btn inline-flex items-center rounded-full bg-blue-100 px-3 py-1 text-xs font-semibold text-blue-700 transition hover:bg-blue-200" data-id="${escapeHtml(String(reservation.res_id ?? ''))}">Collect Payment</button>
+      </td>
+    </tr>
+  `).join('');
+}
+
 async function loadPaymentCollectionData() {
   const tbody = document.getElementById('paymentCollectionTableBody');
   if (!tbody) return;
@@ -436,33 +507,7 @@ paymentState.reservations = Array.isArray(reservations) ? reservations : [];
 paymentState.facilities = Array.isArray(facilities) ? facilities : [];
 paymentState.addons = Array.isArray(addons) ? addons : [];
 
-    const approvedReservations = paymentState.reservations.filter((reservation) => normalizeStatus(reservation.status) === 'approved for payment');
-
-    if (approvedReservations.length === 0) {
-      tbody.innerHTML = `
-        <tr>
-          <td colspan="10" class="px-6 py-10 text-center text-sm text-slate-500">No reservations are currently approved for payment.</td>
-        </tr>
-      `;
-      return;
-    }
-
-    tbody.innerHTML = approvedReservations.map((reservation) => `
-      <tr>
-        <td class="px-6 py-4 font-semibold text-slate-700">${escapeHtml(String(getReservationControlNumber(reservation)))}</td>
-        <td class="px-6 py-4 text-slate-700">${escapeHtml(reservation.res_fullname ?? '')}</td>
-        <td class="px-6 py-4 text-slate-700">${escapeHtml(String(getReservationContact(reservation)))}</td>
-        <td class="px-6 py-4 text-slate-700">${escapeHtml(String(getReservationFacilityName(reservation)))}</td>
-        <td class="px-6 py-4 text-slate-700">${escapeHtml(reservation.purpose ?? '')}</td>
-        <td class="px-6 py-4 text-slate-700">${escapeHtml(formatDisplayDate(reservation.date_of_use ?? reservation.reservation_date))}</td>
-        <td class="px-6 py-4 text-slate-700">${escapeHtml(formatDisplayTime(reservation.start_time))}</td>
-        <td class="px-6 py-4 text-slate-700">${escapeHtml(formatDisplayTime(reservation.end_time))}</td>
-        <td class="px-6 py-4"><span class="status-badge bg-sky-100 text-sky-700">Approved for Payment</span></td>
-        <td class="px-6 py-4 whitespace-nowrap">
-          <button class="collect-payment-btn inline-flex items-center rounded-full bg-blue-100 px-3 py-1 text-xs font-semibold text-blue-700 transition hover:bg-blue-200" data-id="${escapeHtml(String(reservation.res_id ?? ''))}">Collect Payment</button>
-        </td>
-      </tr>
-    `).join('');
+    renderPaymentCollectionTable();
   } catch (error) {
     console.error('Failed to load payment collection data:', error);
     tbody.innerHTML = `
@@ -902,6 +947,19 @@ function handlePaymentClicks(event) {
 
 export function initPaymentCollectionPage() {
   if (!document.getElementById('paymentCollectionTableBody')) return;
+
+  const searchInput = document.getElementById('paymentSearch');
+  if (searchInput) {
+    searchInput.value = '';
+    paymentState.search = '';
+    if (!searchInput.dataset.bound) {
+      searchInput.dataset.bound = 'true';
+      searchInput.addEventListener('input', () => {
+        paymentState.search = searchInput.value;
+        renderPaymentCollectionTable();
+      });
+    }
+  }
 
   loadPaymentCollectionData();
   bindPaymentModalControls();
