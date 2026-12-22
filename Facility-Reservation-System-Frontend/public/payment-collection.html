@@ -239,7 +239,11 @@
               <div class="space-y-3.5">
                 <div>
                   <label class="mb-1 block text-xs font-bold uppercase tracking-wide text-slate-500">Official Receipt Number</label>
-                  <input id="paymentReceiptNumber" type="text" placeholder="OR-000001" class="w-full rounded-xl border border-slate-200 px-3.5 py-2.5 text-sm outline-none transition focus:border-blue-500 focus:ring-4 focus:ring-blue-100">
+                  <div class="flex items-stretch overflow-hidden rounded-xl border border-slate-200 bg-white transition focus-within:border-blue-500 focus-within:ring-4 focus-within:ring-blue-100">
+                    <span class="flex select-none items-center border-r border-slate-200 bg-slate-50 px-3.5 text-sm font-bold text-slate-600">OR-</span>
+                    <input id="paymentReceiptNumber" type="text" inputmode="numeric" pattern="[0-9]*" maxlength="20" autocomplete="off" placeholder="000001" class="w-full min-w-0 bg-transparent px-3.5 py-2.5 text-sm font-mono font-semibold tracking-wide text-slate-700 outline-none">
+                  </div>
+                  <p class="mt-1 text-[11px] font-medium text-slate-500">Enter digits only. Only the Collecting Officer or Super Admin can fill this in.</p>
                 </div>
                 <div>
                   <label class="mb-1 block text-xs font-bold uppercase tracking-wide text-slate-500">Amount Paid</label>

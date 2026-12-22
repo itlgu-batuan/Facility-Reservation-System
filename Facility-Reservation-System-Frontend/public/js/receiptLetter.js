@@ -51,6 +51,13 @@
     return hour12 + ':' + String(min).padStart(2, '0') + ' ' + suffix;
   }
 
+  function formatOrNumber(value) {
+    var raw = String(value == null ? '' : value).trim();
+    if (!raw) return '—';
+    if (/^\d+$/.test(raw)) return 'OR-' + raw;
+    return raw;
+  }
+
   function ordinal(n) {
     var s = ['th', 'st', 'nd', 'rd'];
     var v = n % 100;
@@ -140,7 +147,7 @@
 
     return {
       controlNumber: p.control_number || source.control_number || '—',
-      orNumber: p.or_number || p.official_receipt_number || '—',
+      orNumber: formatOrNumber(p.or_number || p.official_receipt_number),
       payor: p.res_fullname || source.res_fullname || p.full_name || source.full_name || '—',
       contact: p.contact || source.contact || p.contact_number || source.contact_number || '—',
       facility: p.res_facility || source.res_facility || p.facility || source.facility || '—',

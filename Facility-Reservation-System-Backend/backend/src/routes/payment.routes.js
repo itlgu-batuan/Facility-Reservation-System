@@ -16,6 +16,23 @@ const {
   selected_addons
 } = req.body;
 
+const role = String(req.headers['x-user-role'] || '').trim().toLowerCase();
+if (role !== 'super admin' && role !== 'collecting officer') {
+  return res.status(403).json({
+    success: false,
+    message: 'Only the Collecting Officer or Super Admin can record payments.'
+  });
+}
+
+const receiptMatch = String(official_receipt_number ?? '').trim().match(/^(?:OR[-\s]*)?(\d{1,20})$/i);
+if (!receiptMatch) {
+  return res.status(400).json({
+    success: false,
+    message: 'Official receipt number must be OR- followed by digits only.'
+  });
+}
+const normalizedReceiptNumber = `OR-${receiptMatch[1]}`;
+
 const addonsToSave = JSON.stringify(selected_addons);
 
     const [result] = await db.query(`
@@ -33,7 +50,7 @@ INSERT INTO payments
 VALUES (?, ?, ?, ?, ?, ?, ?)
     `,[
   reservation_id,
-  official_receipt_number,
+  normalizedReceiptNumber,
   amount_paid,
   facility_fee,
   payment_date,

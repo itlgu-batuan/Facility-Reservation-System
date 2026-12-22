@@ -4,6 +4,39 @@ import { parseGymFeeDetails } from './gymnasiumFees.js';
 
 const API_BASES = [window.API_BASE || window.location.origin];
 const PAYMENT_STORAGE_KEY = 'paymentCollectionRecords';
+const RECEIPT_NUMBER_ROLES = ['super admin', 'collecting officer'];
+const RECEIPT_NUMBER_MAX_LENGTH = 20;
+
+function getCurrentRole() {
+  return String(localStorage.getItem('role') || '').trim().toLowerCase();
+}
+
+function canEditReceiptNumber() {
+  return RECEIPT_NUMBER_ROLES.includes(getCurrentRole());
+}
+
+function sanitizeReceiptDigits(value) {
+  return String(value || '').replace(/\D+/g, '').slice(0, RECEIPT_NUMBER_MAX_LENGTH);
+}
+
+function formatReceiptNumber(value) {
+  const raw = String(value || '').trim();
+  if (!raw) return '';
+  if (/^\d+$/.test(raw)) return `OR-${raw}`;
+  return raw;
+}
+
+function applyReceiptNumberAccess() {
+  const input = document.getElementById('paymentReceiptNumber');
+  if (!input) return;
+
+  const allowed = canEditReceiptNumber();
+  input.readOnly = !allowed;
+  input.classList.toggle('cursor-not-allowed', !allowed);
+  input.placeholder = allowed ? '000001' : 'Restricted';
+
+  if (!allowed) input.value = '';
+}
 
 const paymentState = {
   reservations: [],
@@ -315,6 +348,7 @@ function populatePaymentModal(reservation) {
   const collectorName = localStorage.getItem('name') || '';
   setInputValue('paymentCollectorName', collectorName);
 
+  applyReceiptNumberAccess();
   setInputValue('paymentReceiptNumber', '');
 }
 
@@ -344,6 +378,7 @@ async function savePaymentRecord(record) {
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',
+        'X-User-Role': getCurrentRole(),
       },
       body: JSON.stringify(record),
     });
@@ -423,7 +458,8 @@ paymentState.addons = Array.isArray(addons) ? addons : [];
 async function confirmPayment() {
   if (!paymentState.selectedReservation) return;
 
-  const receiptNumber = document.getElementById('paymentReceiptNumber')?.value.trim();
+  const receiptDigits = sanitizeReceiptDigits(document.getElementById('paymentReceiptNumber')?.value);
+  const receiptNumber = receiptDigits ? `OR-${receiptDigits}` : '';
   const amountPaid = parseMoney(document.getElementById('paymentAmountPaid')?.value);
   const paymentDate = document.getElementById('paymentDate')?.value;
   const collectorName = document.getElementById('paymentCollectorName')?.value.trim();
@@ -443,7 +479,17 @@ const facilityFee = getFacilityFee(paymentState.selectedReservation);
 const addonTotal = selectedAddons.reduce((sum, addon) => sum + (Number(addon.addon_rate) || 0), 0);
 const totalDue = facilityFee + addonTotal;
 
-  if (!receiptNumber || !paymentDate || !collectorName) {
+  if (!canEditReceiptNumber()) {
+    alert('Only the Collecting Officer or Super Admin can enter the Official Receipt number.');
+    return;
+  }
+
+  if (!receiptDigits) {
+    alert('Please enter the Official Receipt number using digits only.');
+    return;
+  }
+
+  if (!paymentDate || !collectorName) {
     alert('Please complete the payment information fields.');
     return;
   }
@@ -727,7 +773,7 @@ const formattedDate = new Date(payment.payment_date).toLocaleDateString('en-US',
       </div>
 
       <div class="field orno">
-        ${payment.or_number || payment.official_receipt_number}
+        ${formatReceiptNumber(payment.or_number || payment.official_receipt_number) || '—'}
       </div>
 
 <div class="field payor">
@@ -852,4 +898,16 @@ if (collectorInput) {
   collectorInput.value = localStorage.getItem('name') || '';
   collectorInput.readOnly = true;
 }
+
+  const receiptInput = document.getElementById('paymentReceiptNumber');
+  if (receiptInput) {
+    applyReceiptNumberAccess();
+    if (!receiptInput.dataset.digitsBound) {
+      receiptInput.dataset.digitsBound = 'true';
+      receiptInput.addEventListener('input', () => {
+        const digits = sanitizeReceiptDigits(receiptInput.value);
+        if (receiptInput.value !== digits) receiptInput.value = digits;
+      });
+    }
+  }
 }
