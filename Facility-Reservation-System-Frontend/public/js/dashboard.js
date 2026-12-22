@@ -7,6 +7,149 @@ import { initUsersPage } from './users.js?v=20261217-2';
 import { loadDashboardStats } from './dashboardStats.js';
 import { formatDate, escapeHtml, getStatusClass, showToast } from './utils.js';
 
+const IDLE_TIMEOUT_MS = 10 * 60 * 1000;
+const IDLE_WARNING_MS = 60 * 1000;
+const IDLE_ACTIVITY_EVENTS = [
+  'mousemove',
+  'mousedown',
+  'pointerdown',
+  'keydown',
+  'scroll',
+  'touchstart',
+  'wheel',
+  'input',
+  'click',
+];
+
+let idleLogoutStarted = false;
+
+function clearAuthStorage() {
+  ['role', 'name', 'userId', 'username', 'profilePicUpdatedAt'].forEach((key) => {
+    localStorage.removeItem(key);
+  });
+}
+
+function initIdleLogout() {
+  if (idleLogoutStarted) return;
+  if (!localStorage.getItem('role')) return;
+  idleLogoutStarted = true;
+
+  let lastActivityAt = Date.now();
+  let warningDeadline = null;
+  let warningEls = null;
+  let checkTimer = null;
+
+  function ensureWarningModal() {
+    if (warningEls) return warningEls;
+
+    const overlay = document.createElement('div');
+    overlay.id = 'idleLogoutWarning';
+    overlay.setAttribute('role', 'dialog');
+    overlay.setAttribute('aria-modal', 'true');
+    overlay.setAttribute('aria-labelledby', 'idleLogoutTitle');
+    overlay.style.cssText = [
+      'position:fixed',
+      'inset:0',
+      'z-index:10000',
+      'display:none',
+      'align-items:center',
+      'justify-content:center',
+      'padding:16px',
+      'background:rgba(15,23,42,0.6)',
+      'backdrop-filter:blur(2px)',
+    ].join(';') + ';';
+    overlay.innerHTML = `
+      <div style="width:100%;max-width:420px;border-radius:20px;background:#ffffff;color:#0f172a;padding:24px;box-shadow:0 24px 60px rgba(15,23,42,0.35);font-family:inherit;">
+        <p style="margin:0 0 6px;font-size:11px;font-weight:800;letter-spacing:0.14em;text-transform:uppercase;color:#b45309;">Session timeout</p>
+        <h2 id="idleLogoutTitle" style="margin:0 0 8px;font-size:20px;font-weight:800;color:#0f172a;">Still there?</h2>
+        <p style="margin:0 0 16px;font-size:14px;line-height:1.5;color:#475569;">
+          You have been inactive for a while. You will be automatically signed out in
+          <strong id="idleLogoutCountdown" style="color:#b91c1c;">60</strong> second(s).
+        </p>
+        <div style="display:flex;justify-content:flex-end;gap:10px;">
+          <button type="button" id="idleLogoutStayBtn" style="border:0;border-radius:12px;background:#2563eb;color:#ffffff;padding:10px 18px;font-size:14px;font-weight:700;cursor:pointer;">Stay signed in</button>
+        </div>
+      </div>`;
+
+    document.body.appendChild(overlay);
+
+    const stayBtn = overlay.querySelector('#idleLogoutStayBtn');
+    stayBtn.addEventListener('click', () => {
+      lastActivityAt = Date.now();
+      hideWarning();
+      stayBtn.blur();
+    });
+
+    warningEls = {
+      overlay,
+      countdown: overlay.querySelector('#idleLogoutCountdown'),
+      stayBtn,
+    };
+    return warningEls;
+  }
+
+  function showWarning(remainingMs) {
+    const els = ensureWarningModal();
+    els.countdown.textContent = String(Math.max(1, Math.ceil(remainingMs / 1000)));
+    els.overlay.style.display = 'flex';
+    els.stayBtn.focus({ preventScroll: true });
+  }
+
+  function hideWarning() {
+    warningDeadline = null;
+    if (warningEls) warningEls.overlay.style.display = 'none';
+  }
+
+  function logoutForInactivity() {
+    if (checkTimer) window.clearInterval(checkTimer);
+    hideWarning();
+    try {
+      sessionStorage.setItem('logoutReason', 'inactivity');
+    } catch (error) {
+      // sessionStorage unavailable; continue with logout
+    }
+    clearAuthStorage();
+    window.location.replace('login.html');
+  }
+
+  function recordActivity() {
+    if (warningDeadline !== null) hideWarning();
+    lastActivityAt = Date.now();
+  }
+
+  IDLE_ACTIVITY_EVENTS.forEach((eventName) => {
+    document.addEventListener(eventName, recordActivity, { passive: true, capture: true });
+  });
+
+  checkTimer = window.setInterval(() => {
+    if (!localStorage.getItem('role')) return;
+
+    const now = Date.now();
+
+    if (warningDeadline !== null) {
+      const remaining = warningDeadline - now;
+      if (remaining <= 0) {
+        logoutForInactivity();
+        return;
+      }
+      if (warningEls) {
+        warningEls.countdown.textContent = String(Math.max(1, Math.ceil(remaining / 1000)));
+      }
+      return;
+    }
+
+    const idleFor = now - lastActivityAt;
+    if (idleFor >= IDLE_TIMEOUT_MS) {
+      logoutForInactivity();
+      return;
+    }
+    if (idleFor >= IDLE_TIMEOUT_MS - IDLE_WARNING_MS) {
+      warningDeadline = lastActivityAt + IDLE_TIMEOUT_MS;
+      showWarning(warningDeadline - now);
+    }
+  }, 500);
+}
+
 function getGreeting(name) {
   const hour = new Date().getHours();
   let timeGreeting = 'Good evening';
@@ -83,11 +226,7 @@ export function initSidebarControls() {
       <span>Sign Out</span>
     `;
     logoutLink.addEventListener('click', () => {
-      localStorage.removeItem('role');
-      localStorage.removeItem('name');
-      localStorage.removeItem('userId');
-      localStorage.removeItem('username');
-      localStorage.removeItem('profilePicUpdatedAt');
+      clearAuthStorage();
     });
     sidebarFooter.appendChild(logoutLink);
   }
@@ -157,6 +296,8 @@ async function loadPendingCount() {
 }
 
 export async function initPage() {
+  initIdleLogout();
+
   const role = localStorage.getItem('role');
   const name = localStorage.getItem('name');
 

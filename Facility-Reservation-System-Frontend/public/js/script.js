@@ -12,6 +12,15 @@ function initLoginForm() {
   const loginMessage = document.getElementById('loginMessage');
   const submitButton = document.getElementById('loginSubmitBtn') || loginForm.querySelector('button[type="submit"]');
 
+  try {
+    if (sessionStorage.getItem('logoutReason') === 'inactivity') {
+      sessionStorage.removeItem('logoutReason');
+      setMessage(loginMessage, 'You were automatically signed out after 10 minutes of inactivity.', '#fcd34d');
+    }
+  } catch (error) {
+    // sessionStorage unavailable; ignore
+  }
+
   if (togglePassword && passwordInput) {
     togglePassword.addEventListener('click', () => {
       const isHidden = passwordInput.type === 'password';
