@@ -346,6 +346,13 @@ body.dashboard-body .or-receipt-field:focus-within {
   border-color: var(--emerald-500) !important;
   box-shadow: 0 0 0 4px rgba(16, 185, 129, 0.16) !important;
 }
+html[data-theme="dark"] body.dashboard-body .or-receipt-field {
+  border-color: rgba(148, 163, 184, 0.25) !important;
+}
+html[data-theme="dark"] body.dashboard-body .or-receipt-field:focus-within {
+  border-color: var(--emerald-500) !important;
+  box-shadow: 0 0 0 4px rgba(16, 185, 129, 0.16) !important;
+}
 body.dashboard-body .or-receipt-field input,
 body.dashboard-body .or-receipt-field input:focus,
 html[data-theme="dark"] body.dashboard-body .or-receipt-field input,
