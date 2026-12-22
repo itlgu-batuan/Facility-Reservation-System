@@ -16,6 +16,9 @@ function getRoleBadgeClass(role) {
   if (key === 'collecting officer') {
     return 'status-badge bg-amber-50 text-amber-700 ring-1 ring-inset ring-amber-200';
   }
+  if (key === 'gymnasium user') {
+    return 'status-badge bg-emerald-50 text-emerald-700 ring-1 ring-inset ring-emerald-200';
+  }
   return 'status-badge bg-slate-100 text-slate-700 ring-1 ring-inset ring-slate-200';
 }
 

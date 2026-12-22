@@ -79,6 +79,8 @@ function initLoginForm() {
         window.location.href = '/dashboard.html';
       } else if (role === 'collecting officer') {
         window.location.href = '/payment-collection.html';
+      } else if (role === 'gymnasium user') {
+        window.location.href = '/gymnasium-schedule.html';
       } else {
         setMessage(loginMessage, 'Unknown user role: ' + role, '#fca5a5');
       }

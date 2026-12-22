@@ -1,9 +1,10 @@
 import { renderOverviewCharts } from './charts.js';
 import { initFacilityAddonsPage } from './facilityAddons.js';
 import { initFacilitiesPage } from './facilities.js';
+import { initGymnasiumSchedulePage } from './gymnasiumSchedule.js?v=20261222-1';
 import { initPaymentCollectionPage } from './paymentCollection.js';
 import { initReservationsPage } from './reservations.js';
-import { initUsersPage } from './users.js?v=20261217-2';
+import { initUsersPage } from './users.js?v=20261222-1';
 import { loadDashboardStats } from './dashboardStats.js';
 import { formatDate, escapeHtml, getStatusClass, showToast } from './utils.js';
 
@@ -167,6 +168,7 @@ const roleMap = {
   'super admin': 'Super Admin',
   'admin': 'Admin',
   'collecting officer': 'Collecting Officer',
+  'gymnasium user': 'Gymnasium User',
 };
 
 export function setCurrentDate() {
@@ -301,6 +303,11 @@ export async function initPage() {
   const role = localStorage.getItem('role');
   const name = localStorage.getItem('name');
 
+  if (role === 'gymnasium user' && document.body.dataset.page !== 'gymnasium-schedule') {
+    window.location.href = 'gymnasium-schedule.html';
+    return;
+  }
+
   const welcomeEl = document.getElementById('welcomeText');
   if (welcomeEl && name) {
     welcomeEl.textContent = getGreeting(name);
@@ -318,6 +325,7 @@ export async function initPage() {
   const hiddenMenusByRole = {
     'admin': ['usersMenu', 'facilityAddonsMenu', 'paymentMenu'],
     'collecting officer': ['usersMenu', 'facilityAddonsMenu', 'reservationsMenu', 'facilitiesMenu', 'reportsMenu'],
+    'gymnasium user': ['reservationsMenu', 'facilitiesMenu', 'facilityAddonsMenu', 'usersMenu', 'paymentMenu', 'archiveMenu', 'reportsMenu'],
   };
   (hiddenMenusByRole[role] || []).forEach((id) => document.getElementById(id)?.remove());
 
@@ -331,6 +339,7 @@ export async function initPage() {
     'payment-collection': ['super admin', 'collecting officer'],
     'reservations': ['super admin', 'admin'],
     'facilities': ['super admin', 'admin'],
+    'gymnasium-schedule': ['gymnasium user', 'super admin', 'admin'],
     // 'reports' is intentionally not redirected: reports.js already shows
     // its access-denied notice for non-admin roles.
   };
@@ -413,13 +422,16 @@ export async function initPage() {
   initReservationsPage();
   initFacilitiesPage();
   initFacilityAddonsPage();
+  initGymnasiumSchedulePage();
   initPaymentCollectionPage();
   initUsersPage();
 
   initPendingClick();
   initRecentConfirmedJump();
 
-  await loadPendingCount();
+  if (role !== 'gymnasium user') {
+    await loadPendingCount();
+  }
 
   if (document.body.dataset.page === 'dashboard') {
     const overviewData = await loadDashboardStats();
@@ -448,6 +460,7 @@ export async function initPage() {
       reports: 'Reports',
       profile: 'Profile Settings',
       users: 'User Management',
+      'gymnasium-schedule': 'Gymnasium Schedule',
       settings: 'System Settings',
     };
 
