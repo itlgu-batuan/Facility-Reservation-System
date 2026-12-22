@@ -11,18 +11,24 @@ SELECT
   r.res_id,
   r.control_number,
   r.res_fullname,
+  r.contact,
   r.res_facility,
+  r.purpose,
   DATE_FORMAT(r.date_of_use, '%Y-%m-%d') AS date_of_use,
   DATE_FORMAT(COALESCE(r.end_date, r.date_of_use), '%Y-%m-%d') AS end_date_of_use,
+  r.start_time,
+  r.end_time,
   COALESCE(p.amount_paid, 0) AS amount_paid,
   p.collector_name,
   'Completed' AS display_status,
   r.status AS reservation_status
 FROM reservations r
-LEFT JOIN payments p
-  ON p.payment_id = (
-    SELECT MAX(payment_id) FROM payments WHERE res_id = r.res_id
-  )
+LEFT JOIN (
+  SELECT res_id, MAX(payment_id) AS payment_id
+  FROM payments
+  GROUP BY res_id
+) latest ON latest.res_id = r.res_id
+LEFT JOIN payments p ON p.payment_id = latest.payment_id
 WHERE LOWER(TRIM(r.status)) NOT IN ('archived', 'cancelled', 'canceled', 'rejected')
   AND TIMESTAMP(COALESCE(r.end_date, r.date_of_use), r.end_time) <= NOW()
 ORDER BY COALESCE(r.end_date, r.date_of_use) DESC, r.end_time DESC

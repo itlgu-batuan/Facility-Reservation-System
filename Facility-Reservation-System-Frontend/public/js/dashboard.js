@@ -1,7 +1,9 @@
 import { renderOverviewCharts } from './charts.js';
 import { initFacilityAddonsPage } from './facilityAddons.js';
 import { initFacilitiesPage } from './facilities.js';
+import { initGymnasiumHistoryPage } from './gymnasiumHistory.js?v=20261222-2';
 import { initGymnasiumSchedulePage } from './gymnasiumSchedule.js?v=20261222-1';
+import { initGymnasiumUsersPage } from './gymnasiumUsers.js?v=20261222-2';
 import { initPaymentCollectionPage } from './paymentCollection.js';
 import { initReservationsPage } from './reservations.js';
 import { initUsersPage } from './users.js?v=20261222-1';
@@ -303,7 +305,8 @@ export async function initPage() {
   const role = localStorage.getItem('role');
   const name = localStorage.getItem('name');
 
-  if (role === 'gymnasium user' && document.body.dataset.page !== 'gymnasium-schedule') {
+  const gymnasiumRolePages = ['gymnasium-schedule', 'gymnasium-history', 'gymnasium-users'];
+  if (role === 'gymnasium user' && !gymnasiumRolePages.includes(document.body.dataset.page)) {
     window.location.href = 'gymnasium-schedule.html';
     return;
   }
@@ -340,6 +343,8 @@ export async function initPage() {
     'reservations': ['super admin', 'admin'],
     'facilities': ['super admin', 'admin'],
     'gymnasium-schedule': ['gymnasium user', 'super admin', 'admin'],
+    'gymnasium-history': ['gymnasium user', 'super admin', 'admin'],
+    'gymnasium-users': ['gymnasium user', 'super admin', 'admin'],
     // 'reports' is intentionally not redirected: reports.js already shows
     // its access-denied notice for non-admin roles.
   };
@@ -423,6 +428,8 @@ export async function initPage() {
   initFacilitiesPage();
   initFacilityAddonsPage();
   initGymnasiumSchedulePage();
+  initGymnasiumHistoryPage();
+  initGymnasiumUsersPage();
   initPaymentCollectionPage();
   initUsersPage();
 
@@ -461,6 +468,8 @@ export async function initPage() {
       profile: 'Profile Settings',
       users: 'User Management',
       'gymnasium-schedule': 'Gymnasium Schedule',
+      'gymnasium-history': 'Gymnasium History',
+      'gymnasium-users': 'Gym Users',
       settings: 'System Settings',
     };
 
