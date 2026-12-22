@@ -93,6 +93,16 @@ function getStatusBadge(status) {
   `;
 }
 
+function parseFlag(value) {
+  if (typeof value === 'boolean') return value;
+  if (typeof value === 'number') return value === 1;
+  return ['1', 'true', 'yes', 'on'].includes(String(value ?? '').trim().toLowerCase());
+}
+
+function isFreeRecord(record) {
+  return parseFlag(record?.is_free) && !(Number(record?.amount_paid) > 0);
+}
+
 function renderHistoryRows(records) {
   const tbody = document.getElementById('gymnasiumHistoryTableBody');
   const countEl = document.getElementById('gymnasiumHistoryCount');
@@ -134,7 +144,7 @@ function renderHistoryRows(records) {
             ${escapeHtml(formatTimeRange(record))}
           </td>
           <td class="px-6 py-4 text-sm font-medium text-slate-800 whitespace-nowrap">
-            ${escapeHtml(formatMoney(record.amount_paid))}
+            ${isFreeRecord(record) ? '<span class="inline-flex items-center rounded-full bg-emerald-50 px-2.5 py-1 text-[11px] font-extrabold uppercase tracking-wide text-emerald-700 ring-1 ring-inset ring-emerald-200">Free</span>' : escapeHtml(formatMoney(record.amount_paid))}
           </td>
           <td class="px-6 py-4">
             ${getStatusBadge(record.display_status || record.reservation_status)}

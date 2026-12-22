@@ -20,6 +20,9 @@ SELECT
   r.end_time,
   COALESCE(p.amount_paid, 0) AS amount_paid,
   p.collector_name,
+  COALESCE(r.is_free, 0) AS is_free,
+  r.free_category,
+  r.free_reason,
   'Completed' AS display_status,
   r.status AS reservation_status
 FROM reservations r

@@ -50,6 +50,16 @@ function normalizeStatus(value) {
   return String(value || '').trim().toLowerCase();
 }
 
+function parseFlag(value) {
+  if (typeof value === 'boolean') return value;
+  if (typeof value === 'number') return value === 1;
+  return ['1', 'true', 'yes', 'on'].includes(String(value ?? '').trim().toLowerCase());
+}
+
+function isReservationFree(reservation) {
+  return parseFlag(reservation?.is_free);
+}
+
 function formatMoney(value) {
   const amount = Number(value) || 0;
   return new Intl.NumberFormat('en-PH', {
@@ -191,6 +201,8 @@ function getGymnasiumBreakdown(reservation) {
 }
 
 function getFacilityFee(reservation) {
+  if (isReservationFree(reservation)) return 0;
+
   const breakdown = getGymnasiumBreakdown(reservation);
   if (breakdown && breakdown.totalFee > 0) return breakdown.totalFee;
   const gymDetails = parseGymFeeDetails(reservation?.gym_fee_details);
@@ -447,7 +459,9 @@ function renderPaymentCollectionTable() {
   const tbody = document.getElementById('paymentCollectionTableBody');
   if (!tbody) return;
 
-  const approvedReservations = paymentState.reservations.filter((reservation) => normalizeStatus(reservation.status) === 'approved for payment');
+  const approvedReservations = paymentState.reservations.filter(
+    (reservation) => normalizeStatus(reservation.status) === 'approved for payment' && !isReservationFree(reservation)
+  );
   const keyword = getPaymentSearchKeyword();
   const filteredReservations = approvedReservations.filter((reservation) => matchesPaymentSearch(reservation, keyword));
   const countEl = document.getElementById('paymentCollectionCount');

@@ -44,6 +44,50 @@ function isInactiveStatus(status) {
   return normalized === 'cancelled' || normalized === 'canceled' || normalized === 'rejected';
 }
 
+function parseBooleanFlag(value) {
+  if (typeof value === 'boolean') return value;
+  if (typeof value === 'number') return value === 1;
+  const normalized = String(value ?? '').trim().toLowerCase();
+  return normalized === '1' || normalized === 'true' || normalized === 'yes' || normalized === 'on';
+}
+
+function normalizeFreeFields({ is_free, free_category, free_reason }) {
+  const isFree = parseBooleanFlag(is_free);
+
+  if (!isFree) {
+    return { isFree: false, freeCategory: null, freeReason: null, error: '' };
+  }
+
+  const freeCategory = String(free_category || '').trim().slice(0, 100);
+  const freeReason = String(free_reason || '').trim().slice(0, 255);
+
+  if (!freeCategory) {
+    return {
+      isFree: true,
+      freeCategory: null,
+      freeReason: null,
+      error: 'Please select a free-use category.'
+    };
+  }
+
+  if (freeCategory.toLowerCase() === 'other' && !freeReason) {
+    return {
+      isFree: true,
+      freeCategory,
+      freeReason: null,
+      error: 'Please provide details for the free-use category "Other".'
+    };
+  }
+
+  return { isFree: true, freeCategory, freeReason: freeReason || null, error: '' };
+}
+
+function normalizeReservationStatus(status, isFree) {
+  const raw = String(status || 'pending').trim() || 'pending';
+  if (isFree && raw.toLowerCase() === 'approved for payment') return 'confirmed';
+  return raw;
+}
+
 function todayISO() {
   const d = new Date();
   const y = d.getFullYear();
@@ -149,7 +193,10 @@ router.get('/', async (req, res) => {
         timestamp AS archived_at,
         control_number,
         gym_fee_details,
-        total_fee
+        total_fee,
+        is_free,
+        free_category,
+        free_reason
       FROM reservations
       WHERE ${isArchivedList ? "LOWER(TRIM(status)) = 'archived'" : `LOWER(TRIM(status)) IN (
         'pending',
@@ -284,6 +331,10 @@ router.get('/history/completed', async (req, res) => {
         DATE_FORMAT(r.date_of_use, '%Y-%m-%d') AS date_of_use,
         DATE_FORMAT(COALESCE(r.end_date, r.date_of_use), '%Y-%m-%d') AS end_date_of_use,
         r.status,
+        r.total_fee,
+        r.is_free,
+        r.free_category,
+        r.free_reason,
         p.amount_paid,
         p.collector_name
       FROM reservations r
@@ -355,7 +406,10 @@ router.post('/', async (req, res) => {
       end_time,
       status,
       gym_fee_details,
-      total_fee
+      total_fee,
+      is_free,
+      free_category,
+      free_reason
     } = req.body;
 
     const validationError = validateReservationInput(req.body);
@@ -365,6 +419,15 @@ router.post('/', async (req, res) => {
         message: validationError
       });
     }
+
+    const free = normalizeFreeFields({ is_free, free_category, free_reason });
+    if (free.error) {
+      return res.status(400).json({
+        success: false,
+        message: free.error
+      });
+    }
+    const safeStatus = normalizeReservationStatus(status, free.isFree);
 
     const safeDate = normalizeDate(date_of_use);
     const safeEndDate = normalizeDate(end_date_of_use) || safeDate;
@@ -385,7 +448,7 @@ router.post('/', async (req, res) => {
       });
     }
 
-    if (!isInactiveStatus(status || 'pending')) {
+    if (!isInactiveStatus(safeStatus)) {
       const conflicts = await findConflictingReservations({
         facility: res_facility,
         dateOfUse: safeDate,
@@ -410,7 +473,7 @@ router.post('/', async (req, res) => {
         : typeof gym_fee_details === 'string'
           ? gym_fee_details
           : JSON.stringify(gym_fee_details);
-    const safeTotalFee = Number(total_fee) || 0;
+    const safeTotalFee = free.isFree ? 0 : (Number(total_fee) || 0);
 
     const [result] = await db.query(
       `
@@ -426,9 +489,12 @@ router.post('/', async (req, res) => {
           end_time,
           status,
           gym_fee_details,
-          total_fee
+          total_fee,
+          is_free,
+          free_category,
+          free_reason
         )
-        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
       `,
       [
         res_fullname,
@@ -439,9 +505,12 @@ router.post('/', async (req, res) => {
         safeEndDate,
         safeStart,
         safeEnd,
-        status || 'pending',
+        safeStatus,
         serializedGymFee,
-        safeTotalFee
+        safeTotalFee,
+        free.isFree ? 1 : 0,
+        free.freeCategory,
+        free.freeReason
       ]
     );
 
@@ -482,7 +551,10 @@ router.put('/:id', async (req, res) => {
       end_time,
       status,
       gym_fee_details,
-      total_fee
+      total_fee,
+      is_free,
+      free_category,
+      free_reason
     } = req.body;
 
     const validationError = validateReservationInput(req.body);
@@ -492,6 +564,39 @@ router.put('/:id', async (req, res) => {
         message: validationError
       });
     }
+
+    const [existingRows] = await db.query(
+      'SELECT is_free, free_category, free_reason, total_fee FROM reservations WHERE res_id = ?',
+      [req.params.id]
+    );
+    if (!existingRows.length) {
+      return res.status(404).json({
+        success: false,
+        message: 'Reservation not found'
+      });
+    }
+    const existing = existingRows[0];
+    const existingIsFree = parseBooleanFlag(existing.is_free);
+    const hasFreeUpdate = is_free !== undefined || free_category !== undefined || free_reason !== undefined;
+    const effectiveIsFree = is_free !== undefined ? parseBooleanFlag(is_free) : existingIsFree;
+    const submittedFree = hasFreeUpdate
+      ? normalizeFreeFields({
+          is_free: effectiveIsFree,
+          free_category: free_category !== undefined ? free_category : existing.free_category,
+          free_reason: free_reason !== undefined ? free_reason : existing.free_reason
+        })
+      : null;
+
+    if (submittedFree?.error) {
+      return res.status(400).json({
+        success: false,
+        message: submittedFree.error
+      });
+    }
+
+    const effectiveFreeCategory = submittedFree ? submittedFree.freeCategory : (existing.free_category || null);
+    const effectiveFreeReason = submittedFree ? submittedFree.freeReason : (existing.free_reason || null);
+    const safeStatus = normalizeReservationStatus(status, effectiveIsFree);
 
     const safeDate = normalizeDate(date_of_use);
     const safeEndDate = normalizeDate(end_date_of_use) || safeDate;
@@ -512,7 +617,7 @@ router.put('/:id', async (req, res) => {
       });
     }
 
-    if (!isInactiveStatus(status || 'pending')) {
+    if (!isInactiveStatus(safeStatus)) {
       const conflicts = await findConflictingReservations({
         facility: res_facility,
         dateOfUse: safeDate,
@@ -532,14 +637,16 @@ router.put('/:id', async (req, res) => {
       }
     }
 
-    const hasGymUpdate = gym_fee_details !== undefined || total_fee !== undefined;
+    const hasGymUpdate = gym_fee_details !== undefined;
     const serializedGymFee =
       gym_fee_details === undefined || gym_fee_details === null
         ? null
         : typeof gym_fee_details === 'string'
           ? gym_fee_details
           : JSON.stringify(gym_fee_details);
-    const safeTotalFee = total_fee !== undefined ? (Number(total_fee) || 0) : null;
+    const safeTotalFee = effectiveIsFree
+      ? 0
+      : (total_fee !== undefined ? (Number(total_fee) || 0) : (Number(existing.total_fee) || 0));
 
     await db.query(
       `
@@ -554,7 +661,10 @@ router.put('/:id', async (req, res) => {
             end_time = ?,
             status = ?,
             gym_fee_details = IF(?, ?, gym_fee_details),
-            total_fee = IF(?, COALESCE(?, 0), total_fee)
+            total_fee = ?,
+            is_free = ?,
+            free_category = ?,
+            free_reason = ?
         WHERE res_id = ?
       `,
       [
@@ -566,11 +676,13 @@ router.put('/:id', async (req, res) => {
         safeEndDate,
         safeStart,
         safeEnd,
-        status || 'pending',
+        safeStatus,
         hasGymUpdate ? 1 : 0,
         serializedGymFee,
-        hasGymUpdate ? 1 : 0,
         safeTotalFee,
+        effectiveIsFree ? 1 : 0,
+        effectiveFreeCategory,
+        effectiveFreeReason,
         req.params.id
       ]
     );

@@ -50,6 +50,23 @@ app.get('/', (req, res) => {
 // ===============================
 const db = require('./src/config/db');
 
+async function ensureReservationFreeColumns() {
+  const [columns] = await db.query('SHOW COLUMNS FROM reservations');
+  const existing = new Set(columns.map((column) => column.Field));
+  const required = [
+    ['is_free', 'TINYINT(1) NOT NULL DEFAULT 0'],
+    ['free_category', 'VARCHAR(100) NULL'],
+    ['free_reason', 'VARCHAR(255) NULL'],
+  ];
+
+  for (const [name, definition] of required) {
+    if (!existing.has(name)) {
+      await db.query(`ALTER TABLE reservations ADD COLUMN ${name} ${definition}`);
+      console.log(`Added reservations.${name} column.`);
+    }
+  }
+}
+
 async function autoCompleteReservations() {
   try {
 
@@ -69,12 +86,20 @@ async function autoCompleteReservations() {
   }
 }
 
-autoCompleteReservations();
-setInterval(autoCompleteReservations, 60000);
-
 // SERVER START
 const PORT = process.env.PORT || 3001;
 
-app.listen(PORT, () => {
-  console.log(`Server running on port ${PORT}`);
-});
+(async () => {
+  try {
+    await ensureReservationFreeColumns();
+  } catch (err) {
+    console.error('Schema check failed:', err && err.message ? err.message : err);
+  }
+
+  autoCompleteReservations();
+  setInterval(autoCompleteReservations, 60000);
+
+  app.listen(PORT, () => {
+    console.log(`Server running on port ${PORT}`);
+  });
+})();

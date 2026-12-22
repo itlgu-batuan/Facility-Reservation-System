@@ -36,10 +36,83 @@ const reservationState = {
     weekend: false,
     night: false,
   },
+  editingWasFree: false,
+  editingHadSavedGym: false,
 };
 
 function isSuperAdmin() {
   return String(localStorage.getItem('role') || '').trim().toLowerCase() === 'super admin';
+}
+
+function parseFlag(value) {
+  if (typeof value === 'boolean') return value;
+  if (typeof value === 'number') return value === 1;
+  return ['1', 'true', 'yes', 'on'].includes(String(value ?? '').trim().toLowerCase());
+}
+
+function isReservationFree(reservation) {
+  return parseFlag(reservation?.is_free);
+}
+
+function isFreeChecked() {
+  return Boolean(document.getElementById('newResIsFree')?.checked);
+}
+
+function updateFreeReasonRequirement() {
+  const category = document.getElementById('newResFreeCategory')?.value || '';
+  const required = category.toLowerCase() === 'other';
+  const star = document.getElementById('freeReasonRequired');
+  const reasonInput = document.getElementById('newResFreeReason');
+
+  star?.classList.toggle('hidden', !required);
+  if (reasonInput) {
+    reasonInput.placeholder = required
+      ? 'Describe the free-use justification'
+      : 'Optional details (e.g. Barangay Assembly / DepEd activity)';
+  }
+}
+
+function syncFreeUseUi({ coerceStatus = true } = {}) {
+  const freeCheckbox = document.getElementById('newResIsFree');
+  const isFree = Boolean(freeCheckbox?.checked);
+  const details = document.getElementById('newResFreeDetails');
+  const statusEl = document.getElementById('newResStatus');
+
+  details?.classList.toggle('hidden', !isFree);
+  details?.classList.toggle('grid', isFree);
+  updateFreeReasonRequirement();
+
+  if (statusEl) {
+    let confirmedOption = statusEl.querySelector('option[value="confirmed"]');
+
+    if (isFree) {
+      const createdOption = !confirmedOption;
+      if (!confirmedOption) {
+        confirmedOption = document.createElement('option');
+        confirmedOption.value = 'confirmed';
+        statusEl.appendChild(confirmedOption);
+      }
+      confirmedOption.textContent = 'Confirmed (Free of Charge)';
+      if (createdOption || reservationState.editingWasFree) {
+        confirmedOption.dataset.freeManaged = 'true';
+      }
+      if (coerceStatus && statusEl.value === 'approved for payment') {
+        statusEl.value = 'confirmed';
+      }
+    } else {
+      const managedOption = statusEl.querySelector('option[value="confirmed"][data-free-managed="true"]');
+      if (managedOption) {
+        if (coerceStatus && statusEl.value === 'confirmed') {
+          statusEl.value = 'approved for payment';
+        }
+        managedOption.remove();
+      } else if (confirmedOption) {
+        confirmedOption.textContent = 'confirmed';
+      }
+    }
+  }
+
+  renderGymnasiumFeeSection();
 }
 
 function formatTimestamp(ts) {
@@ -165,6 +238,20 @@ function renderGymnasiumFeeSection() {
   if (!isGym) {
     container.classList.add('hidden');
     container.innerHTML = '';
+    return;
+  }
+
+  if (isFreeChecked()) {
+    container.classList.remove('hidden');
+    container.innerHTML = `
+      <div class="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-3">
+        <div>
+          <p class="text-xs font-bold uppercase tracking-[0.16em] text-emerald-700">Gymnasium Rental Fee</p>
+          <p class="mt-0.5 text-xs font-medium text-slate-600">Free of Charge — no gymnasium rental fee will be charged for this reservation.</p>
+        </div>
+        <span class="inline-flex items-center rounded-full bg-emerald-600 px-3 py-1 text-xs font-extrabold uppercase tracking-wide text-white">Free</span>
+      </div>
+    `;
     return;
   }
 
@@ -611,6 +698,16 @@ async function refreshAvailabilityForModal() {
 }
 
 function renderFeeCell(reservation) {
+  if (isReservationFree(reservation)) {
+    const subtitle = [reservation.free_category, reservation.free_reason].filter(Boolean).join(' · ');
+    return `
+      <div class="whitespace-nowrap">
+        <span class="inline-flex items-center rounded-full bg-emerald-50 px-2.5 py-1 text-[11px] font-extrabold uppercase tracking-wide text-emerald-700 ring-1 ring-inset ring-emerald-200">Free</span>
+        ${subtitle ? `<p class="mt-1 max-w-[180px] truncate text-[11px] font-medium text-slate-500" title="${escapeHtml(subtitle)}">${escapeHtml(subtitle)}</p>` : ''}
+      </div>
+    `;
+  }
+
   const parsed = parseGymFeeDetails(reservation.gym_fee_details);
   const totalFee = Number(reservation.total_fee ?? parsed?.totalFee ?? 0);
 
@@ -659,10 +756,14 @@ export async function renderReservationsTable() {
     const matchesSearch = [
       reservation.res_id,
       reservation.res_fullname,
+      reservation.contact,
       reservation.res_facility,
       reservation.purpose,
       reservation.control_number,
       reservation.status,
+      isReservationFree(reservation) ? 'free free of charge' : '',
+      reservation.free_category,
+      reservation.free_reason,
     ]
       .join(' ')
       .toLowerCase()
@@ -713,7 +814,7 @@ export async function renderReservationsTable() {
               data-id="${reservation.res_id}">
               Edit
             </button>
-            ${String(reservation.status || '').trim().toLowerCase() === 'confirmed' ? `
+            ${String(reservation.status || '').trim().toLowerCase() === 'confirmed' && !isReservationFree(reservation) ? `
             <button
               type="button"
               class="receipt-btn inline-flex items-center rounded-lg bg-emerald-50 px-3 py-1.5 text-xs font-semibold text-emerald-700 ring-1 ring-inset ring-emerald-200 hover:bg-emerald-100 transition"
@@ -771,16 +872,24 @@ function resetReservationForm() {
   reservationState.dateBookings = [];
   reservationState.gymConfig = createDefaultGymFeeConfig();
   reservationState.manualContextOverrides = { weekend: false, night: false };
+  reservationState.editingWasFree = false;
+  reservationState.editingHadSavedGym = false;
   setModalError('');
 
   const title = document.getElementById('reservationModalTitle');
   if (title) title.textContent = 'Add New Reservation';
 
-  ['newResName', 'newResContact', 'newResFacility', 'newResPurpose', 'newResDate', 'newResEndDate', 'newResStart', 'newResEnd', 'newResControlNumber']
+  ['newResName', 'newResContact', 'newResFacility', 'newResPurpose', 'newResDate', 'newResEndDate', 'newResStart', 'newResEnd', 'newResControlNumber', 'newResFreeReason']
     .forEach((id) => {
       const el = document.getElementById(id);
       if (el) el.value = '';
     });
+
+  const freeCheckbox = document.getElementById('newResIsFree');
+  if (freeCheckbox) freeCheckbox.checked = false;
+
+  const freeCategoryEl = document.getElementById('newResFreeCategory');
+  if (freeCategoryEl) freeCategoryEl.value = freeCategoryEl.options[0]?.value || 'Government Event';
 
   const statusEl = document.getElementById('newResStatus');
   if (statusEl) {
@@ -792,13 +901,18 @@ function resetReservationForm() {
   bindDateInputGuards();
 
   renderAvailabilityStatus();
-  renderGymnasiumFeeSection();
+  syncFreeUseUi({ coerceStatus: false });
 }
 
 async function saveReservation() {
   const facility = document.getElementById('newResFacility').value;
   const startDate = document.getElementById('newResDate').value;
   const endDate = document.getElementById('newResEndDate')?.value || startDate;
+  const isFree = isFreeChecked();
+  const freeCategory = isFree ? (document.getElementById('newResFreeCategory')?.value || '').trim() : null;
+  const freeReason = isFree ? (document.getElementById('newResFreeReason')?.value || '').trim() : null;
+  let selectedStatus = document.getElementById('newResStatus').value;
+  if (isFree && selectedStatus === 'approved for payment') selectedStatus = 'confirmed';
 
   const reservation = {
     res_fullname: document.getElementById('newResName').value.trim(),
@@ -809,16 +923,27 @@ async function saveReservation() {
     end_date_of_use: endDate,
     start_time: document.getElementById('newResStart').value,
     end_time: document.getElementById('newResEnd').value,
-    status: document.getElementById('newResStatus').value,
+    status: selectedStatus,
     control_number: document.getElementById('newResControlNumber').value.trim(),
+    is_free: isFree ? 1 : 0,
+    free_category: isFree ? freeCategory : null,
+    free_reason: isFree ? (freeReason || null) : null,
   };
 
-  if (isGymnasiumFacility(facility) && isSuperAdmin()) {
+  if (isGymnasiumFacility(facility)) {
     const days = countReservationDays(startDate, endDate);
     const breakdown = computeGymnasiumFeeBreakdown(reservationState.gymConfig, { days });
-    reservation.gym_fee_details = buildGymFeeDetailsPayload(breakdown);
-    reservation.total_fee = breakdown.totalFee;
-  } else if (!isGymnasiumFacility(facility)) {
+
+    if (isSuperAdmin()) {
+      reservation.gym_fee_details = buildGymFeeDetailsPayload(breakdown);
+      reservation.total_fee = isFree ? 0 : breakdown.totalFee;
+    } else if (isFree) {
+      reservation.total_fee = 0;
+    } else if (reservationState.editingWasFree && reservationState.editingHadSavedGym) {
+      reservation.gym_fee_details = buildGymFeeDetailsPayload(breakdown);
+      reservation.total_fee = breakdown.totalFee;
+    }
+  } else {
     reservation.gym_fee_details = null;
     reservation.total_fee = 0;
   }
@@ -848,6 +973,24 @@ async function saveReservation() {
     showToast(msg, 'error');
     document.getElementById('newResPurpose')?.focus();
     return;
+  }
+
+  if (reservation.is_free) {
+    if (!freeCategory) {
+      const msg = 'Please select a free-use category.';
+      setModalError(msg);
+      showToast(msg, 'error');
+      document.getElementById('newResFreeCategory')?.focus();
+      return;
+    }
+
+    if (freeCategory.toLowerCase() === 'other' && !freeReason) {
+      const msg = 'Please provide details for the free-use category "Other".';
+      setModalError(msg);
+      showToast(msg, 'error');
+      document.getElementById('newResFreeReason')?.focus();
+      return;
+    }
   }
 
   const dateError = validateBookingDates(reservation.date_of_use, reservation.end_date_of_use);
@@ -925,15 +1068,6 @@ async function editReservation(id) {
   bindDateInputGuards();
   document.getElementById('newResStart').value = reservation.start_time ?? '';
   document.getElementById('newResEnd').value = reservation.end_time ?? '';
-  const editStatusEl = document.getElementById('newResStatus');
-  if (editStatusEl && reservation.status && !Array.from(editStatusEl.options).some((o) => o.value === reservation.status)) {
-    const statusOption = document.createElement('option');
-    statusOption.value = reservation.status;
-    statusOption.textContent = reservation.status;
-    editStatusEl.appendChild(statusOption);
-  }
-  document.getElementById('newResStatus').value = reservation.status ?? 'pending';
-  document.getElementById('newResControlNumber').value = reservation.control_number ?? '';
 
   const savedGym = parseGymFeeDetails(reservation.gym_fee_details);
   if (savedGym) {
@@ -947,6 +1081,44 @@ async function editReservation(id) {
     reservationState.manualContextOverrides = { weekend: false, night: false };
     syncScheduleContextFromInputs();
   }
+
+  reservationState.editingWasFree = isReservationFree(reservation);
+  reservationState.editingHadSavedGym = Boolean(savedGym);
+
+  const freeCheckbox = document.getElementById('newResIsFree');
+  if (freeCheckbox) freeCheckbox.checked = reservationState.editingWasFree;
+
+  const freeCategoryEl = document.getElementById('newResFreeCategory');
+  if (freeCategoryEl) {
+    const existingCategory = reservation.free_category || '';
+    if (existingCategory && !Array.from(freeCategoryEl.options).some((o) => o.value === existingCategory)) {
+      const categoryOption = document.createElement('option');
+      categoryOption.value = existingCategory;
+      categoryOption.textContent = existingCategory;
+      freeCategoryEl.appendChild(categoryOption);
+    }
+    freeCategoryEl.value = existingCategory || 'Government Event';
+  }
+
+  const freeReasonEl = document.getElementById('newResFreeReason');
+  if (freeReasonEl) freeReasonEl.value = reservation.free_reason ?? '';
+
+  syncFreeUseUi({ coerceStatus: false });
+
+  const editStatusEl = document.getElementById('newResStatus');
+  if (editStatusEl && reservation.status && !Array.from(editStatusEl.options).some((o) => o.value === reservation.status)) {
+    const statusOption = document.createElement('option');
+    statusOption.value = reservation.status;
+    statusOption.textContent = reservation.status;
+    editStatusEl.appendChild(statusOption);
+  }
+  if (editStatusEl) {
+    editStatusEl.value = reservation.status ?? 'pending';
+    if (reservationState.editingWasFree && editStatusEl.value === 'approved for payment') {
+      editStatusEl.value = 'confirmed';
+    }
+  }
+  document.getElementById('newResControlNumber').value = reservation.control_number ?? '';
 
   const addonSelectionKey = getAddonSelectionKey(reservation.control_number || reservation.res_id);
   await loadReservationAddons(loadAddonSelection(addonSelectionKey));
@@ -1010,8 +1182,14 @@ export function initReservationsPage() {
   const endDateInput = document.getElementById('newResEndDate');
   const startInput = document.getElementById('newResStart');
   const endInput = document.getElementById('newResEnd');
+  const freeCheckbox = document.getElementById('newResIsFree');
+  const freeCategoryInput = document.getElementById('newResFreeCategory');
 
   bindDateInputGuards();
+
+  freeCheckbox?.addEventListener('change', () => syncFreeUseUi());
+  freeCategoryInput?.addEventListener('change', updateFreeReasonRequirement);
+  syncFreeUseUi({ coerceStatus: false });
 
   facilityInput?.addEventListener('change', () => {
     syncScheduleContextFromInputs();

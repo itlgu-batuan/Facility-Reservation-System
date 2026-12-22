@@ -67,7 +67,10 @@ CREATE TABLE IF NOT EXISTS reservations (
     status           VARCHAR(50) NOT NULL DEFAULT 'pending',
     control_number   VARCHAR(50) NULL,
     gym_fee_details  TEXT NULL,          -- JSON string
-    total_fee        DECIMAL(10,2) NOT NULL DEFAULT 0
+    total_fee        DECIMAL(10,2) NOT NULL DEFAULT 0,
+    is_free          TINYINT(1) NOT NULL DEFAULT 0,
+    free_category    VARCHAR(100) NULL,  -- Government Event / Public School Event / Other
+    free_reason      VARCHAR(255) NULL   -- optional details / justification for free use
 );
 
 -- ------------------------------------------------------------

@@ -29,6 +29,14 @@ function formatDateRange(r) {
 }
 
 function renderFee(r) {
+  const isFree = r?.is_free === true || r?.is_free === 1 || String(r?.is_free ?? '').trim().toLowerCase() === '1' || String(r?.is_free ?? '').trim().toLowerCase() === 'true';
+  if (isFree) {
+    const subtitle = [r.free_category, r.free_reason].filter(Boolean).join(' · ');
+    return `
+      <span class="inline-flex items-center rounded-full bg-emerald-50 px-2.5 py-1 text-[11px] font-extrabold uppercase tracking-wide text-emerald-700 ring-1 ring-inset ring-emerald-200" title="${escapeHtml(subtitle)}">Free</span>
+    `;
+  }
+
   const parsed = parseGymFeeDetails(r.gym_fee_details);
   const total = Number(r.total_fee ?? parsed?.totalFee ?? 0);
   return total > 0
