@@ -345,6 +345,8 @@ body.dashboard-body .or-receipt-field {
 body.dashboard-body .or-receipt-field:focus-within {
   border-color: var(--emerald-500) !important;
   box-shadow: 0 0 0 4px rgba(16, 185, 129, 0.16) !important;
+  outline: 2px solid var(--emerald-500);
+  outline-offset: 2px;
 }
 html[data-theme="dark"] body.dashboard-body .or-receipt-field {
   border-color: rgba(148, 163, 184, 0.25) !important;
