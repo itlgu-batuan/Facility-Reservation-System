@@ -1,5 +1,5 @@
 import { escapeHtml } from './utils.js';
-import { isGymnasiumFacility } from './gymnasiumFees.js';
+import { isGymnasiumFacility } from './gymnasiumFees.js?v=20261222-6';
 
 const API_BASE = window.API_BASE || window.location.origin;
 
@@ -144,7 +144,7 @@ function renderHistoryRows(records) {
             ${escapeHtml(formatTimeRange(record))}
           </td>
           <td class="px-6 py-4 text-sm font-medium text-slate-800 whitespace-nowrap">
-            ${isFreeRecord(record) ? '<span class="inline-flex items-center rounded-full bg-emerald-50 px-2.5 py-1 text-[11px] font-extrabold uppercase tracking-wide text-emerald-700 ring-1 ring-inset ring-emerald-200">Free</span>' : escapeHtml(formatMoney(record.amount_paid))}
+            ${isFreeRecord(record) ? '<span class="inline-flex items-center rounded-full bg-emerald-50 px-2.5 py-1 text-[11px] font-extrabold uppercase tracking-wide text-emerald-700 ring-1 ring-inset ring-emerald-200">Package Free</span>' : escapeHtml(formatMoney(record.amount_paid))}
           </td>
           <td class="px-6 py-4">
             ${getStatusBadge(record.display_status || record.reservation_status)}

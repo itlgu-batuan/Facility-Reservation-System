@@ -1,5 +1,5 @@
 import { escapeHtml, getStatusClass } from './utils.js';
-import { isGymnasiumFacility } from './gymnasiumFees.js';
+import { isGymnasiumFacility } from './gymnasiumFees.js?v=20261222-6';
 
 const API_BASE = (window.API_BASE || window.location.origin) + '/api';
 

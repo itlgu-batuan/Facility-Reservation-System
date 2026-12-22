@@ -117,11 +117,11 @@ async function loadHistory() {
         </td>
 
         <td class="px-6 py-4 font-medium">
-          ${isFreeRecord(record) ? '<span class="inline-flex items-center rounded-full bg-emerald-50 px-2.5 py-1 text-[11px] font-extrabold uppercase tracking-wide text-emerald-700 ring-1 ring-inset ring-emerald-200">Free</span>' : formatMoney(record.amount_paid)}
+          ${isFreeRecord(record) ? '<span class="inline-flex items-center rounded-full bg-emerald-50 px-2.5 py-1 text-[11px] font-extrabold uppercase tracking-wide text-emerald-700 ring-1 ring-inset ring-emerald-200">Package Free</span>' : formatMoney(record.amount_paid)}
         </td>
 
         <td class="px-6 py-4">
-          ${isFreeRecord(record) ? escapeHtml([record.free_category, record.free_reason].filter(Boolean).join(' · ') || 'Free of Charge') : escapeHtml(record.collector_name || '—')}
+          ${isFreeRecord(record) ? escapeHtml([record.free_category, record.free_reason].filter(Boolean).join(' · ') || 'Package Free') : escapeHtml(record.collector_name || '—')}
         </td>
 
 <td class="px-6 py-4">
@@ -136,7 +136,7 @@ async function loadHistory() {
     onclick="reprintReceipt(${record.payment_id})"
     title="Open Letter-size Mayor's Permit & Receipt">
     Receipt
-  </button>` : isFreeRecord(record) ? '<span class="text-xs font-semibold text-emerald-700">Free of Charge</span>' : '<span class="text-xs font-medium text-slate-400">No payment</span>'}
+  </button>` : isFreeRecord(record) ? '<span class="text-xs font-semibold text-emerald-700">Package Free</span>' : '<span class="text-xs font-medium text-slate-400">No payment</span>'}
 </td>
       </tr>
     `).join('');

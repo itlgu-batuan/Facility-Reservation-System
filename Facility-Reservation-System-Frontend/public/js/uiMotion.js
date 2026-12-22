@@ -200,7 +200,7 @@
        soft nav does not re-run classic <script> tags from the fetched
        page, so load it explicitly if the entry page did not have it. */
     if (!window.LguReceipt) {
-      await ensureScript('/js/receiptLetter.js', function () { return !!window.LguReceipt; });
+      await ensureScript('/js/receiptLetter.js?v=20261222-6', function () { return !!window.LguReceipt; });
     }
     var dash = await import('/js/dashboard.js');
     if (dash && typeof dash.initPage === 'function') await dash.initPage();

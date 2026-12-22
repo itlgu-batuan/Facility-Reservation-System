@@ -1,6 +1,6 @@
 import { buildAddonChecklistHtml, collectSelectedAddonIds, fetchAddonCatalog, getAddonSelectionKey, loadAddonSelection, saveAddonSelection } from './addonUtils.js';
 import { closeModal, escapeHtml, openModal } from './utils.js';
-import { parseGymFeeDetails, computeGymnasiumFeeBreakdown, countReservationDays, buildGymFeeDetailsPayload } from './gymnasiumFees.js';
+import { parseGymFeeDetails, computeGymnasiumFeeBreakdown, countReservationDays, buildGymFeeDetailsPayload } from './gymnasiumFees.js?v=20261222-6';
 
 const API_BASES = [window.API_BASE || window.location.origin];
 const PAYMENT_STORAGE_KEY = 'paymentCollectionRecords';
@@ -197,11 +197,23 @@ function getGymnasiumBreakdown(reservation) {
     reservation?.date_of_use ?? reservation?.reservation_date,
     reservation?.end_date_of_use ?? reservation?.date_of_use ?? reservation?.reservation_date
   );
-  return computeGymnasiumFeeBreakdown(gymDetails, { days });
+  return computeGymnasiumFeeBreakdown(gymDetails, {
+    days,
+    waivePackage: isReservationFree(reservation) || Boolean(gymDetails.packageWaived),
+  });
 }
 
 function getFacilityFee(reservation) {
-  if (isReservationFree(reservation)) return 0;
+  if (isReservationFree(reservation)) {
+    const breakdown = getGymnasiumBreakdown(reservation);
+    if (breakdown) return breakdown.totalFee;
+    const gymDetails = parseGymFeeDetails(reservation?.gym_fee_details);
+    const storedFee = Number(reservation?.total_fee ?? gymDetails?.totalFee ?? 0);
+    if (storedFee > 0) return storedFee;
+    return (Number(gymDetails?.standardTotal) || 0)
+      + (Number(gymDetails?.addonTotal) || 0)
+      + (Number(gymDetails?.operatorsTotal) || 0);
+  }
 
   const breakdown = getGymnasiumBreakdown(reservation);
   if (breakdown && breakdown.totalFee > 0) return breakdown.totalFee;
@@ -460,7 +472,7 @@ function renderPaymentCollectionTable() {
   if (!tbody) return;
 
   const approvedReservations = paymentState.reservations.filter(
-    (reservation) => normalizeStatus(reservation.status) === 'approved for payment' && !isReservationFree(reservation)
+    (reservation) => normalizeStatus(reservation.status) === 'approved for payment'
   );
   const keyword = getPaymentSearchKeyword();
   const filteredReservations = approvedReservations.filter((reservation) => matchesPaymentSearch(reservation, keyword));

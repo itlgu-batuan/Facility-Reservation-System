@@ -148,6 +148,8 @@ export function buildGymFeeDetailsPayload(breakdown) {
     packageName: breakdown.package.name,
     residencyLabel: breakdown.residencyLabel,
     packageAmount: breakdown.packageAmount,
+    waivedPackageAmount: breakdown.waivedPackageAmount || 0,
+    packageWaived: Boolean(breakdown.packageWaived),
     standardTotal: breakdown.standardTotal,
     addonTotal: breakdown.addonTotal,
     operatorsTotal: breakdown.operatorsTotal,
@@ -184,7 +186,9 @@ export function computeGymnasiumFeeBreakdown(config, options = {}) {
 
   const residency = safe.residency === 'non_resident' ? 'non_resident' : 'resident';
   const pkg = GYMNASIUM_PACKAGES.find((p) => p.id === safe.packageId) || GYMNASIUM_PACKAGES[0];
-  const packageAmount = residency === 'non_resident' ? pkg.nonResidentRate : pkg.residentRate;
+  const originalPackageAmount = residency === 'non_resident' ? pkg.nonResidentRate : pkg.residentRate;
+  const packageWaived = Boolean(options.waivePackage ?? safe.packageWaived ?? safe.isFreePackage ?? safe.is_free);
+  const packageAmount = packageWaived ? 0 : originalPackageAmount;
 
   const standardLines = GYMNASIUM_STANDARD_FEES
     .filter((f) => safe.standardFees.includes(f.id))
@@ -222,7 +226,9 @@ export function computeGymnasiumFeeBreakdown(config, options = {}) {
 
   const lineItems = [
     {
-      label: `${pkg.name} (${residency === 'non_resident' ? 'Non Resident' : 'Resident'})`,
+      label: packageWaived
+        ? `${pkg.name} (${residency === 'non_resident' ? 'Non Resident' : 'Resident'}) — FREE`
+        : `${pkg.name} (${residency === 'non_resident' ? 'Non Resident' : 'Resident'})`,
       amount: packageAmount,
     },
     ...standardLines,
@@ -231,10 +237,12 @@ export function computeGymnasiumFeeBreakdown(config, options = {}) {
   ];
 
   return {
-    config: { ...safe, residency, packageId: pkg.id, days },
+    config: { ...safe, residency, packageId: pkg.id, days, packageWaived },
     package: pkg,
     residencyLabel: residency === 'non_resident' ? 'Non Resident' : 'Resident',
     packageAmount,
+    waivedPackageAmount: packageWaived ? originalPackageAmount : 0,
+    packageWaived,
     days,
     standardTotal,
     addonTotal,

@@ -19,6 +19,7 @@ SELECT
   r.start_time,
   r.end_time,
   COALESCE(p.amount_paid, 0) AS amount_paid,
+  COALESCE(r.total_fee, 0) AS total_fee,
   p.collector_name,
   COALESCE(r.is_free, 0) AS is_free,
   r.free_category,

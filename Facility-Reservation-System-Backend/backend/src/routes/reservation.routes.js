@@ -51,8 +51,22 @@ function parseBooleanFlag(value) {
   return normalized === '1' || normalized === 'true' || normalized === 'yes' || normalized === 'on';
 }
 
-function normalizeFreeFields({ is_free, free_category, free_reason }) {
-  const isFree = parseBooleanFlag(is_free);
+function isGymnasiumFacilityName(facilityName) {
+  return /gymnasium/i.test(String(facilityName || ''));
+}
+
+function getPayloadTotalFee(value) {
+  if (!value) return 0;
+  try {
+    const parsed = typeof value === 'string' ? JSON.parse(value) : value;
+    return Number(parsed?.totalFee) || 0;
+  } catch {
+    return 0;
+  }
+}
+
+function normalizeFreeFields({ is_free, free_category, free_reason }, facilityName) {
+  const isFree = parseBooleanFlag(is_free) && isGymnasiumFacilityName(facilityName);
 
   if (!isFree) {
     return { isFree: false, freeCategory: null, freeReason: null, error: '' };
@@ -66,7 +80,7 @@ function normalizeFreeFields({ is_free, free_category, free_reason }) {
       isFree: true,
       freeCategory: null,
       freeReason: null,
-      error: 'Please select a free-use category.'
+      error: 'Please select a free rental category.'
     };
   }
 
@@ -75,17 +89,15 @@ function normalizeFreeFields({ is_free, free_category, free_reason }) {
       isFree: true,
       freeCategory,
       freeReason: null,
-      error: 'Please provide details for the free-use category "Other".'
+      error: 'Please provide details for the free rental category "Other".'
     };
   }
 
   return { isFree: true, freeCategory, freeReason: freeReason || null, error: '' };
 }
 
-function normalizeReservationStatus(status, isFree) {
-  const raw = String(status || 'pending').trim() || 'pending';
-  if (isFree && raw.toLowerCase() === 'approved for payment') return 'confirmed';
-  return raw;
+function normalizeReservationStatus(status) {
+  return String(status || 'pending').trim() || 'pending';
 }
 
 function todayISO() {
@@ -420,14 +432,14 @@ router.post('/', async (req, res) => {
       });
     }
 
-    const free = normalizeFreeFields({ is_free, free_category, free_reason });
+    const free = normalizeFreeFields({ is_free, free_category, free_reason }, res_facility);
     if (free.error) {
       return res.status(400).json({
         success: false,
         message: free.error
       });
     }
-    const safeStatus = normalizeReservationStatus(status, free.isFree);
+    const safeStatus = normalizeReservationStatus(status);
 
     const safeDate = normalizeDate(date_of_use);
     const safeEndDate = normalizeDate(end_date_of_use) || safeDate;
@@ -473,7 +485,7 @@ router.post('/', async (req, res) => {
         : typeof gym_fee_details === 'string'
           ? gym_fee_details
           : JSON.stringify(gym_fee_details);
-    const safeTotalFee = free.isFree ? 0 : (Number(total_fee) || 0);
+    const safeTotalFee = total_fee !== undefined ? (Number(total_fee) || 0) : getPayloadTotalFee(gym_fee_details);
 
     const [result] = await db.query(
       `
@@ -584,7 +596,7 @@ router.put('/:id', async (req, res) => {
           is_free: effectiveIsFree,
           free_category: free_category !== undefined ? free_category : existing.free_category,
           free_reason: free_reason !== undefined ? free_reason : existing.free_reason
-        })
+        }, res_facility)
       : null;
 
     if (submittedFree?.error) {
@@ -596,7 +608,7 @@ router.put('/:id', async (req, res) => {
 
     const effectiveFreeCategory = submittedFree ? submittedFree.freeCategory : (existing.free_category || null);
     const effectiveFreeReason = submittedFree ? submittedFree.freeReason : (existing.free_reason || null);
-    const safeStatus = normalizeReservationStatus(status, effectiveIsFree);
+    const safeStatus = normalizeReservationStatus(status);
 
     const safeDate = normalizeDate(date_of_use);
     const safeEndDate = normalizeDate(end_date_of_use) || safeDate;
@@ -644,9 +656,9 @@ router.put('/:id', async (req, res) => {
         : typeof gym_fee_details === 'string'
           ? gym_fee_details
           : JSON.stringify(gym_fee_details);
-    const safeTotalFee = effectiveIsFree
-      ? 0
-      : (total_fee !== undefined ? (Number(total_fee) || 0) : (Number(existing.total_fee) || 0));
+    const safeTotalFee = total_fee !== undefined
+      ? (Number(total_fee) || 0)
+      : (gym_fee_details !== undefined ? getPayloadTotalFee(gym_fee_details) : (Number(existing.total_fee) || 0));
 
     await db.query(
       `

@@ -1,11 +1,11 @@
 import { renderOverviewCharts } from './charts.js';
 import { initFacilityAddonsPage } from './facilityAddons.js';
 import { initFacilitiesPage } from './facilities.js';
-import { initGymnasiumHistoryPage } from './gymnasiumHistory.js?v=20261222-5';
+import { initGymnasiumHistoryPage } from './gymnasiumHistory.js?v=20261222-6';
 import { initGymnasiumSchedulePage } from './gymnasiumSchedule.js?v=20261222-1';
 import { initGymnasiumUsersPage } from './gymnasiumUsers.js?v=20261222-3';
-import { initPaymentCollectionPage } from './paymentCollection.js?v=20261222-5';
-import { initReservationsPage } from './reservations.js?v=20261222-5';
+import { initPaymentCollectionPage } from './paymentCollection.js?v=20261222-6';
+import { initReservationsPage } from './reservations.js?v=20261222-6';
 import { initUsersPage } from './users.js?v=20261222-1';
 import { loadDashboardStats } from './dashboardStats.js';
 import { formatDate, escapeHtml, getStatusClass, showToast } from './utils.js';
@@ -549,7 +549,7 @@ function renderRecentConfirmedTable(items) {
         </button>`
       );
     }
-    if (canOpenReceipt && !isReservationFree(item)) {
+    if (canOpenReceipt) {
       actionButtons.push(
         `<button type="button" class="receipt-btn inline-flex items-center gap-1.5 rounded-lg bg-emerald-50 px-3 py-1.5 text-xs font-semibold text-emerald-700 ring-1 ring-inset ring-emerald-200 transition hover:bg-emerald-100" data-id="${resId}">
           Receipt
@@ -572,7 +572,7 @@ function renderRecentConfirmedTable(items) {
           <span class="${getStatusClass(item.status || '')}">
             ${escapeHtml(item.status || '')}
           </span>
-          ${isReservationFree(item) ? `<span class="ml-1 inline-flex items-center rounded-full bg-emerald-50 px-2 py-0.5 text-[10px] font-extrabold uppercase tracking-wide text-emerald-700 ring-1 ring-inset ring-emerald-200" title="${escapeHtml([item.free_category, item.free_reason].filter(Boolean).join(' · '))}">Free</span>` : ''}
+          ${isReservationFree(item) ? `<span class="ml-1 inline-flex items-center rounded-full bg-emerald-50 px-2 py-0.5 text-[10px] font-extrabold uppercase tracking-wide text-emerald-700 ring-1 ring-inset ring-emerald-200" title="${escapeHtml([item.free_category, item.free_reason].filter(Boolean).join(' · '))}">Package Free</span>` : ''}
         </td>
         <td class="w-[1%] whitespace-nowrap px-6 py-3.5">
           <div class="flex flex-nowrap items-center gap-2 whitespace-nowrap">

@@ -1,5 +1,5 @@
 import { escapeHtml, formatDateOnly, showToast } from './utils.js';
-import { formatPeso, parseGymFeeDetails } from './gymnasiumFees.js';
+import { formatPeso, parseGymFeeDetails } from './gymnasiumFees.js?v=20261222-6';
 
 const API_BASE = window.API_BASE || window.location.origin;
 
@@ -30,15 +30,22 @@ function formatDateRange(r) {
 
 function renderFee(r) {
   const isFree = r?.is_free === true || r?.is_free === 1 || String(r?.is_free ?? '').trim().toLowerCase() === '1' || String(r?.is_free ?? '').trim().toLowerCase() === 'true';
+  const parsed = parseGymFeeDetails(r.gym_fee_details);
+  let total = Number(r.total_fee ?? parsed?.totalFee ?? 0);
+  if (isFree && !(total > 0) && parsed && !parsed.packageWaived) {
+    total = (Number(parsed.standardTotal) || 0) + (Number(parsed.addonTotal) || 0) + (Number(parsed.operatorsTotal) || 0);
+  }
+
   if (isFree) {
     const subtitle = [r.free_category, r.free_reason].filter(Boolean).join(' · ');
     return `
-      <span class="inline-flex items-center rounded-full bg-emerald-50 px-2.5 py-1 text-[11px] font-extrabold uppercase tracking-wide text-emerald-700 ring-1 ring-inset ring-emerald-200" title="${escapeHtml(subtitle)}">Free</span>
+      <div class="whitespace-nowrap">
+        <span class="text-sm font-bold text-slate-800">${escapeHtml(formatPeso(total))}</span>
+        <span class="ml-1 inline-flex items-center rounded-full bg-emerald-50 px-2 py-0.5 text-[10px] font-extrabold uppercase tracking-wide text-emerald-700 ring-1 ring-inset ring-emerald-200" title="${escapeHtml(subtitle)}">Package Free</span>
+      </div>
     `;
   }
 
-  const parsed = parseGymFeeDetails(r.gym_fee_details);
-  const total = Number(r.total_fee ?? parsed?.totalFee ?? 0);
   return total > 0
     ? `<span class="text-sm font-bold text-slate-800">${escapeHtml(formatPeso(total))}</span>`
     : '<span class="text-xs text-slate-400">—</span>';

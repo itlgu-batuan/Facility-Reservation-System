@@ -14,14 +14,15 @@ function money(v) {
   }).format(Number(v) || 0);
 }
 
-function isFreeRecord(record) {
+function isPackageFree(record) {
   const value = record?.is_free;
-  const flag = typeof value === 'boolean'
-    ? value
-    : typeof value === 'number'
-      ? value === 1
-      : ['1', 'true', 'yes', 'on'].includes(String(value ?? '').trim().toLowerCase());
-  return flag && !(Number(record?.amount_paid) > 0);
+  if (typeof value === 'boolean') return value;
+  if (typeof value === 'number') return value === 1;
+  return ['1', 'true', 'yes', 'on'].includes(String(value ?? '').trim().toLowerCase());
+}
+
+function isFreeRecord(record) {
+  return isPackageFree(record) && !(Number(record?.amount_paid) > 0);
 }
 
 function todayISO() {
@@ -135,8 +136,8 @@ function renderReport(data) {
           <td class="px-5 py-3.5 text-sm text-slate-600 max-w-[200px] truncate" title="${escapeHtml(r.purpose || '')}">${escapeHtml(r.purpose || '—')}</td>
           <td class="px-5 py-3.5 text-sm text-slate-700 whitespace-nowrap">${escapeHtml(fmtRange(r))}<br><span class="text-xs text-slate-400">${escapeHtml(fmtTime(r.start_time))} – ${escapeHtml(fmtTime(r.end_time))}</span></td>
           <td class="px-5 py-3.5 whitespace-nowrap"><span class="${getStatusClass(r.status || '')}">${escapeHtml(r.status || '')}</span></td>
-          <td class="px-5 py-3.5 text-sm text-slate-600 whitespace-nowrap">${isFreeRecord(r) ? '<span class="inline-flex items-center rounded-full bg-emerald-50 px-2.5 py-1 text-[11px] font-extrabold uppercase tracking-wide text-emerald-700 ring-1 ring-inset ring-emerald-200">Free</span>' : escapeHtml(money(r.total_fee))}</td>
-          <td class="px-5 py-3.5 text-sm font-semibold text-slate-800 whitespace-nowrap">${r.payment_id ? escapeHtml(money(r.amount_paid)) : isFreeRecord(r) ? 'Free of Charge' : '—'}</td>
+          <td class="px-5 py-3.5 text-sm text-slate-600 whitespace-nowrap">${escapeHtml(money(r.total_fee))}${isPackageFree(r) ? ' <span class="inline-flex items-center rounded-full bg-emerald-50 px-2 py-0.5 text-[10px] font-extrabold uppercase tracking-wide text-emerald-700 ring-1 ring-inset ring-emerald-200">Package Free</span>' : ''}</td>
+          <td class="px-5 py-3.5 text-sm font-semibold text-slate-800 whitespace-nowrap">${r.payment_id ? escapeHtml(money(r.amount_paid)) : isFreeRecord(r) && !(Number(r.total_fee) > 0) ? 'Package Free' : '—'}</td>
           <td class="px-5 py-3.5 text-sm text-slate-600 whitespace-nowrap">${escapeHtml(r.collector_name || '—')}</td>
         </tr>`).join('')
     : `<tr><td colspan="9" class="px-6 py-12 text-center text-sm text-slate-500">No reservations found for this ${state.period} period.</td></tr>`;
@@ -165,8 +166,8 @@ function buildPrintHtml(data) {
       <td>${esc(r.purpose || '—')}</td>
       <td>${esc(fmtRange(r))}<br><span class="muted">${esc(fmtTime(r.start_time))} – ${esc(fmtTime(r.end_time))}</span></td>
       <td>${esc(r.status || '')}</td>
-      <td class="r">${isFreeRecord(r) ? 'Free' : esc(money(r.total_fee))}</td>
-      <td class="r">${r.payment_id ? esc(money(r.amount_paid)) : isFreeRecord(r) ? 'Free of Charge' : '—'}</td>
+      <td class="r">${esc(money(r.total_fee))}${isPackageFree(r) ? ' (Package Free)' : ''}</td>
+      <td class="r">${r.payment_id ? esc(money(r.amount_paid)) : isFreeRecord(r) && !(Number(r.total_fee) > 0) ? 'Package Free' : '—'}</td>
       <td>${esc(r.collector_name || '—')}</td>
     </tr>`).join('')
     || '<tr><td colspan="9" class="note">No reservations in this period.</td></tr>';

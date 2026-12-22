@@ -363,7 +363,7 @@
       }
       if (!payment || !payment.payment_id) {
         var fee = Number(reservation.total_fee) || 0;
-        if (!fee) {
+        if (!fee && !reservation.is_free) {
           var facilities = await fetchJson(API + '/api/facilities');
           if (Array.isArray(facilities)) {
             var match = facilities.find(function (f) {

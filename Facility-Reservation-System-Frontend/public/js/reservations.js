@@ -12,7 +12,7 @@ import {
   formatPeso,
   isGymnasiumFacility,
   parseGymFeeDetails,
-} from './gymnasiumFees.js';
+} from './gymnasiumFees.js?v=20261222-6';
 import { escapeHtml, getStatusClass, formatDateOnly, showToast } from './utils.js';
 
 const API_BASE = window.API_BASE || window.location.origin;
@@ -72,46 +72,23 @@ function updateFreeReasonRequirement() {
   }
 }
 
-function syncFreeUseUi({ coerceStatus = true } = {}) {
+function syncFreeUseUi() {
   const freeCheckbox = document.getElementById('newResIsFree');
-  const isFree = Boolean(freeCheckbox?.checked);
   const details = document.getElementById('newResFreeDetails');
-  const statusEl = document.getElementById('newResStatus');
+  const section = document.getElementById('newResFreePackageSection');
+  const facility = document.getElementById('newResFacility')?.value || '';
+  const applies = isGymnasiumFacility(facility);
 
+  section?.classList.toggle('hidden', !applies);
+
+  if (!applies && freeCheckbox) {
+    freeCheckbox.checked = false;
+  }
+
+  const isFree = applies && Boolean(freeCheckbox?.checked);
   details?.classList.toggle('hidden', !isFree);
   details?.classList.toggle('grid', isFree);
   updateFreeReasonRequirement();
-
-  if (statusEl) {
-    let confirmedOption = statusEl.querySelector('option[value="confirmed"]');
-
-    if (isFree) {
-      const createdOption = !confirmedOption;
-      if (!confirmedOption) {
-        confirmedOption = document.createElement('option');
-        confirmedOption.value = 'confirmed';
-        statusEl.appendChild(confirmedOption);
-      }
-      confirmedOption.textContent = 'Confirmed (Free of Charge)';
-      if (createdOption || reservationState.editingWasFree) {
-        confirmedOption.dataset.freeManaged = 'true';
-      }
-      if (coerceStatus && statusEl.value === 'approved for payment') {
-        statusEl.value = 'confirmed';
-      }
-    } else {
-      const managedOption = statusEl.querySelector('option[value="confirmed"][data-free-managed="true"]');
-      if (managedOption) {
-        if (coerceStatus && statusEl.value === 'confirmed') {
-          statusEl.value = 'approved for payment';
-        }
-        managedOption.remove();
-      } else if (confirmedOption) {
-        confirmedOption.textContent = 'confirmed';
-      }
-    }
-  }
-
   renderGymnasiumFeeSection();
 }
 
@@ -241,22 +218,9 @@ function renderGymnasiumFeeSection() {
     return;
   }
 
-  if (isFreeChecked()) {
-    container.classList.remove('hidden');
-    container.innerHTML = `
-      <div class="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-3">
-        <div>
-          <p class="text-xs font-bold uppercase tracking-[0.16em] text-emerald-700">Gymnasium Rental Fee</p>
-          <p class="mt-0.5 text-xs font-medium text-slate-600">Free of Charge — no gymnasium rental fee will be charged for this reservation.</p>
-        </div>
-        <span class="inline-flex items-center rounded-full bg-emerald-600 px-3 py-1 text-xs font-extrabold uppercase tracking-wide text-white">Free</span>
-      </div>
-    `;
-    return;
-  }
-
+  const packageFree = isFreeChecked();
   const days = getSelectedReservationDays();
-  const breakdown = computeGymnasiumFeeBreakdown(reservationState.gymConfig, { days });
+  const breakdown = computeGymnasiumFeeBreakdown(reservationState.gymConfig, { days, waivePackage: packageFree });
   const cfg = breakdown.config;
 
   if (!canApplyFee) {
@@ -265,7 +229,7 @@ function renderGymnasiumFeeSection() {
       <div class="flex items-center justify-between gap-3">
         <div>
           <p class="text-xs font-bold uppercase tracking-[0.16em] text-slate-500">Gymnasium Rental Fee</p>
-          <p class="mt-0.5 text-xs text-slate-500">Only Super Admin can configure or modify Gymnasium fees.</p>
+          <p class="mt-0.5 text-xs text-slate-500">${packageFree ? 'Gym rental package is FREE. Permits, add-ons, and operator fees still apply.' : 'Only Super Admin can configure or modify Gymnasium fees.'}</p>
         </div>
         <span class="text-sm font-extrabold text-slate-800">${escapeHtml(formatPeso(breakdown.totalFee))}</span>
       </div>
@@ -294,7 +258,7 @@ function renderGymnasiumFeeSection() {
         <div class="min-w-0 flex-1">
           <div class="flex items-center justify-between gap-2">
             <span class="text-xs font-extrabold text-slate-900">${escapeHtml(pkg.name)}</span>
-            <span class="text-xs font-bold text-blue-700">${escapeHtml(formatPeso(activeRate))}</span>
+            <span class="text-xs font-bold ${packageFree ? 'text-emerald-700' : 'text-blue-700'}">${packageFree ? 'FREE' : escapeHtml(formatPeso(activeRate))}</span>
           </div>
           <p class="mt-0.5 text-[11px] leading-snug text-slate-500">${escapeHtml(pkg.inclusions)}</p>
           <p class="mt-1 text-[10px] font-semibold text-slate-400">
@@ -386,10 +350,12 @@ function renderGymnasiumFeeSection() {
           <p class="text-[11px] text-slate-500">Select residency, rental package, permits, add-ons, and operator shifts.</p>
         </div>
         <div class="rounded-xl bg-blue-600 px-3 py-1.5 text-right text-white shadow-sm">
-          <p class="text-[10px] font-semibold uppercase tracking-wider text-blue-100">Total Fee</p>
+          <p class="text-[10px] font-semibold uppercase tracking-wider text-blue-100">${packageFree ? 'Total Due (Package Free)' : 'Total Fee'}</p>
           <p class="text-sm font-extrabold">${escapeHtml(formatPeso(breakdown.totalFee))}</p>
         </div>
       </div>
+
+      ${packageFree ? '<div class="rounded-xl border border-emerald-200 bg-emerald-50 px-3 py-2 text-xs font-semibold text-emerald-800">Gym rental package is FREE for this event. Mayor’s Permit, Police Certification, garbage deposit, add-ons, and operator fees still apply and will be collected in Payment Collection.</div>' : ''}
 
       <!-- Residency -->
       <div>
@@ -698,32 +664,38 @@ async function refreshAvailabilityForModal() {
 }
 
 function renderFeeCell(reservation) {
-  if (isReservationFree(reservation)) {
+  const parsed = parseGymFeeDetails(reservation.gym_fee_details);
+  const packageFree = isReservationFree(reservation);
+  let totalFee = Number(reservation.total_fee ?? parsed?.totalFee ?? 0);
+
+  // Legacy rows saved by the first version had total_fee=0 for the whole
+  // reservation; derive the still-due non-package fees when available.
+  if (packageFree && !(totalFee > 0) && parsed && !parsed.packageWaived) {
+    totalFee = (Number(parsed.standardTotal) || 0) + (Number(parsed.addonTotal) || 0) + (Number(parsed.operatorsTotal) || 0);
+  }
+
+  const packageBadge = packageFree
+    ? '<span class="ml-1 inline-flex items-center rounded-full bg-emerald-50 px-2 py-0.5 text-[10px] font-extrabold uppercase tracking-wide text-emerald-700 ring-1 ring-inset ring-emerald-200">Package Free</span>'
+    : '';
+
+  if (parsed && (totalFee > 0 || packageFree)) {
+    const pkgLabel = parsed.packageName || parsed.package?.name || 'Gym Package';
+    const resLabel = parsed.residencyLabel || (parsed.residency === 'non_resident' ? 'Non Resident' : 'Resident');
     const subtitle = [reservation.free_category, reservation.free_reason].filter(Boolean).join(' · ');
     return `
       <div class="whitespace-nowrap">
-        <span class="inline-flex items-center rounded-full bg-emerald-50 px-2.5 py-1 text-[11px] font-extrabold uppercase tracking-wide text-emerald-700 ring-1 ring-inset ring-emerald-200">Free</span>
-        ${subtitle ? `<p class="mt-1 max-w-[180px] truncate text-[11px] font-medium text-slate-500" title="${escapeHtml(subtitle)}">${escapeHtml(subtitle)}</p>` : ''}
-      </div>
-    `;
-  }
-
-  const parsed = parseGymFeeDetails(reservation.gym_fee_details);
-  const totalFee = Number(reservation.total_fee ?? parsed?.totalFee ?? 0);
-
-  if (parsed && totalFee > 0) {
-    const pkgLabel = parsed.packageName || parsed.package?.name || 'Gym Package';
-    const resLabel = parsed.residencyLabel || (parsed.residency === 'non_resident' ? 'Non Resident' : 'Resident');
-    return `
-      <div class="whitespace-nowrap">
-        <p class="text-sm font-bold text-slate-800">${escapeHtml(formatPeso(totalFee))}</p>
-        <p class="text-[11px] font-medium text-slate-500">${escapeHtml(pkgLabel)} · ${escapeHtml(resLabel)}</p>
+        <p class="text-sm font-bold text-slate-800">${escapeHtml(formatPeso(totalFee))}${packageBadge}</p>
+        <p class="text-[11px] font-medium text-slate-500">${escapeHtml(pkgLabel)} · ${escapeHtml(resLabel)}${subtitle ? ` · ${escapeHtml(subtitle)}` : ''}</p>
       </div>
     `;
   }
 
   if (totalFee > 0) {
-    return `<span class="text-sm font-bold text-slate-800">${escapeHtml(formatPeso(totalFee))}</span>`;
+    return `<span class="text-sm font-bold text-slate-800">${escapeHtml(formatPeso(totalFee))}</span>${packageBadge}`;
+  }
+
+  if (packageFree) {
+    return `<span class="text-sm font-bold text-slate-800">${escapeHtml(formatPeso(0))}</span>${packageBadge}`;
   }
 
   return '<span class="text-xs text-slate-400">—</span>';
@@ -761,7 +733,7 @@ export async function renderReservationsTable() {
       reservation.purpose,
       reservation.control_number,
       reservation.status,
-      isReservationFree(reservation) ? 'free free of charge' : '',
+      isReservationFree(reservation) ? 'free package free rental free' : '',
       reservation.free_category,
       reservation.free_reason,
     ]
@@ -814,7 +786,7 @@ export async function renderReservationsTable() {
               data-id="${reservation.res_id}">
               Edit
             </button>
-            ${String(reservation.status || '').trim().toLowerCase() === 'confirmed' && !isReservationFree(reservation) ? `
+            ${String(reservation.status || '').trim().toLowerCase() === 'confirmed' ? `
             <button
               type="button"
               class="receipt-btn inline-flex items-center rounded-lg bg-emerald-50 px-3 py-1.5 text-xs font-semibold text-emerald-700 ring-1 ring-inset ring-emerald-200 hover:bg-emerald-100 transition"
@@ -901,18 +873,17 @@ function resetReservationForm() {
   bindDateInputGuards();
 
   renderAvailabilityStatus();
-  syncFreeUseUi({ coerceStatus: false });
+  syncFreeUseUi();
 }
 
 async function saveReservation() {
   const facility = document.getElementById('newResFacility').value;
   const startDate = document.getElementById('newResDate').value;
   const endDate = document.getElementById('newResEndDate')?.value || startDate;
-  const isFree = isFreeChecked();
+  const isFree = isFreeChecked() && isGymnasiumFacility(facility);
   const freeCategory = isFree ? (document.getElementById('newResFreeCategory')?.value || '').trim() : null;
   const freeReason = isFree ? (document.getElementById('newResFreeReason')?.value || '').trim() : null;
-  let selectedStatus = document.getElementById('newResStatus').value;
-  if (isFree && selectedStatus === 'approved for payment') selectedStatus = 'confirmed';
+  const selectedStatus = document.getElementById('newResStatus').value;
 
   const reservation = {
     res_fullname: document.getElementById('newResName').value.trim(),
@@ -932,13 +903,16 @@ async function saveReservation() {
 
   if (isGymnasiumFacility(facility)) {
     const days = countReservationDays(startDate, endDate);
-    const breakdown = computeGymnasiumFeeBreakdown(reservationState.gymConfig, { days });
+    const breakdown = computeGymnasiumFeeBreakdown(reservationState.gymConfig, { days, waivePackage: isFree });
 
     if (isSuperAdmin()) {
       reservation.gym_fee_details = buildGymFeeDetailsPayload(breakdown);
-      reservation.total_fee = isFree ? 0 : breakdown.totalFee;
+      reservation.total_fee = breakdown.totalFee;
     } else if (isFree) {
-      reservation.total_fee = 0;
+      if (reservationState.editingHadSavedGym) {
+        reservation.gym_fee_details = buildGymFeeDetailsPayload(breakdown);
+      }
+      reservation.total_fee = breakdown.totalFee;
     } else if (reservationState.editingWasFree && reservationState.editingHadSavedGym) {
       reservation.gym_fee_details = buildGymFeeDetailsPayload(breakdown);
       reservation.total_fee = breakdown.totalFee;
@@ -977,7 +951,7 @@ async function saveReservation() {
 
   if (reservation.is_free) {
     if (!freeCategory) {
-      const msg = 'Please select a free-use category.';
+      const msg = 'Please select a free rental category.';
       setModalError(msg);
       showToast(msg, 'error');
       document.getElementById('newResFreeCategory')?.focus();
@@ -985,7 +959,7 @@ async function saveReservation() {
     }
 
     if (freeCategory.toLowerCase() === 'other' && !freeReason) {
-      const msg = 'Please provide details for the free-use category "Other".';
+      const msg = 'Please provide details for the free rental category "Other".';
       setModalError(msg);
       showToast(msg, 'error');
       document.getElementById('newResFreeReason')?.focus();
@@ -1103,7 +1077,7 @@ async function editReservation(id) {
   const freeReasonEl = document.getElementById('newResFreeReason');
   if (freeReasonEl) freeReasonEl.value = reservation.free_reason ?? '';
 
-  syncFreeUseUi({ coerceStatus: false });
+  syncFreeUseUi();
 
   const editStatusEl = document.getElementById('newResStatus');
   if (editStatusEl && reservation.status && !Array.from(editStatusEl.options).some((o) => o.value === reservation.status)) {
@@ -1114,9 +1088,6 @@ async function editReservation(id) {
   }
   if (editStatusEl) {
     editStatusEl.value = reservation.status ?? 'pending';
-    if (reservationState.editingWasFree && editStatusEl.value === 'approved for payment') {
-      editStatusEl.value = 'confirmed';
-    }
   }
   document.getElementById('newResControlNumber').value = reservation.control_number ?? '';
 
@@ -1189,11 +1160,11 @@ export function initReservationsPage() {
 
   freeCheckbox?.addEventListener('change', () => syncFreeUseUi());
   freeCategoryInput?.addEventListener('change', updateFreeReasonRequirement);
-  syncFreeUseUi({ coerceStatus: false });
+  syncFreeUseUi();
 
   facilityInput?.addEventListener('change', () => {
     syncScheduleContextFromInputs();
-    renderGymnasiumFeeSection();
+    syncFreeUseUi();
     refreshAvailabilityForModal();
   });
 
