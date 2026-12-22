@@ -1,5 +1,5 @@
 export const GYMNASIUM_STANDARD_FEES = [
-  { id: 'mayors_permit', label: "Mayor's Permit", amount: 200 },
+  { id: 'mayors_permit', label: "Mayor's Permit", amount: 200, perDay: true },
   { id: 'police_cert', label: 'Police Certification', amount: 100 },
   { id: 'garbage_deposit', label: 'Garbage Fee (Deposit)', amount: 1000 },
 ];
@@ -123,7 +123,40 @@ export function parseGymFeeDetails(raw) {
   }
 }
 
-export function computeGymnasiumFeeBreakdown(config) {
+export function countReservationDays(startDate, endDate) {
+  const parseDate = (value) => {
+    const match = String(value || '').trim().match(/^(\d{4})-(\d{2})-(\d{2})/);
+    if (!match) return null;
+    const time = Date.UTC(Number(match[1]), Number(match[2]) - 1, Number(match[3]));
+    return Number.isFinite(time) ? time : null;
+  };
+
+  const start = parseDate(startDate);
+  if (start === null) return 1;
+
+  const end = parseDate(endDate) ?? start;
+  if (end < start) return 1;
+
+  return Math.floor((end - start) / 86400000) + 1;
+}
+
+export function buildGymFeeDetailsPayload(breakdown) {
+  if (!breakdown) return null;
+  return {
+    ...breakdown.config,
+    days: breakdown.days,
+    packageName: breakdown.package.name,
+    residencyLabel: breakdown.residencyLabel,
+    packageAmount: breakdown.packageAmount,
+    standardTotal: breakdown.standardTotal,
+    addonTotal: breakdown.addonTotal,
+    operatorsTotal: breakdown.operatorsTotal,
+    lineItems: breakdown.lineItems,
+    totalFee: breakdown.totalFee,
+  };
+}
+
+export function computeGymnasiumFeeBreakdown(config, options = {}) {
   const safe = {
     ...createDefaultGymFeeConfig(),
     ...(config || {}),
@@ -134,12 +167,35 @@ export function computeGymnasiumFeeBreakdown(config) {
     operators: config?.operators && typeof config.operators === 'object' ? config.operators : {},
   };
 
+  const providedDays = Number(options.days);
+  let days;
+  if (Number.isFinite(providedDays) && providedDays > 0) {
+    days = Math.floor(providedDays);
+  } else {
+    const startDate = options.dateOfUse ?? safe.dateOfUse ?? safe.date_of_use;
+    const endDate = options.endDateOfUse ?? safe.endDateOfUse ?? safe.end_date_of_use;
+    if (startDate) {
+      days = countReservationDays(startDate, endDate);
+    } else {
+      const configDays = Number(safe.days);
+      days = Number.isFinite(configDays) && configDays > 0 ? Math.floor(configDays) : 1;
+    }
+  }
+
   const residency = safe.residency === 'non_resident' ? 'non_resident' : 'resident';
   const pkg = GYMNASIUM_PACKAGES.find((p) => p.id === safe.packageId) || GYMNASIUM_PACKAGES[0];
   const packageAmount = residency === 'non_resident' ? pkg.nonResidentRate : pkg.residentRate;
 
-  const standardItems = GYMNASIUM_STANDARD_FEES.filter((f) => safe.standardFees.includes(f.id));
-  const standardTotal = standardItems.reduce((sum, f) => sum + f.amount, 0);
+  const standardLines = GYMNASIUM_STANDARD_FEES
+    .filter((f) => safe.standardFees.includes(f.id))
+    .map((fee) => {
+      const quantity = fee.perDay ? days : 1;
+      const label = fee.perDay
+        ? `${fee.label} (${days} ${days === 1 ? 'day' : 'days'})`
+        : fee.label;
+      return { label, amount: fee.amount * quantity };
+    });
+  const standardTotal = standardLines.reduce((sum, item) => sum + item.amount, 0);
 
   const addonItems = GYMNASIUM_ADDONS.filter((a) => safe.addons.includes(a.id));
   const addonTotal = addonItems.reduce((sum, a) => sum + a.amount, 0);
@@ -169,16 +225,17 @@ export function computeGymnasiumFeeBreakdown(config) {
       label: `${pkg.name} (${residency === 'non_resident' ? 'Non Resident' : 'Resident'})`,
       amount: packageAmount,
     },
-    ...standardItems.map((item) => ({ label: item.label, amount: item.amount })),
+    ...standardLines,
     ...addonItems.map((item) => ({ label: item.label, amount: item.amount })),
     ...operatorItems,
   ];
 
   return {
-    config: { ...safe, residency, packageId: pkg.id },
+    config: { ...safe, residency, packageId: pkg.id, days },
     package: pkg,
     residencyLabel: residency === 'non_resident' ? 'Non Resident' : 'Resident',
     packageAmount,
+    days,
     standardTotal,
     addonTotal,
     operatorsEligible,

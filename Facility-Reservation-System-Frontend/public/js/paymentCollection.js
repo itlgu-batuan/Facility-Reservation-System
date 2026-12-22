@@ -1,6 +1,6 @@
 import { buildAddonChecklistHtml, collectSelectedAddonIds, fetchAddonCatalog, getAddonSelectionKey, loadAddonSelection, saveAddonSelection } from './addonUtils.js';
 import { closeModal, escapeHtml, openModal } from './utils.js';
-import { parseGymFeeDetails } from './gymnasiumFees.js';
+import { parseGymFeeDetails, computeGymnasiumFeeBreakdown, countReservationDays, buildGymFeeDetailsPayload } from './gymnasiumFees.js';
 
 const API_BASES = [window.API_BASE || window.location.origin];
 const PAYMENT_STORAGE_KEY = 'paymentCollectionRecords';
@@ -179,7 +179,19 @@ function refreshPaymentTotals() {
   setInputValue('paymentAmountPaid', totalDue.toFixed(2));
 }
 
+function getGymnasiumBreakdown(reservation) {
+  const gymDetails = parseGymFeeDetails(reservation?.gym_fee_details);
+  if (!gymDetails) return null;
+  const days = countReservationDays(
+    reservation?.date_of_use ?? reservation?.reservation_date,
+    reservation?.end_date_of_use ?? reservation?.date_of_use ?? reservation?.reservation_date
+  );
+  return computeGymnasiumFeeBreakdown(gymDetails, { days });
+}
+
 function getFacilityFee(reservation) {
+  const breakdown = getGymnasiumBreakdown(reservation);
+  if (breakdown && breakdown.totalFee > 0) return breakdown.totalFee;
   const gymDetails = parseGymFeeDetails(reservation?.gym_fee_details);
   const customFee = Number(reservation?.total_fee ?? gymDetails?.totalFee ?? 0);
   if (customFee > 0) return customFee;
@@ -286,8 +298,11 @@ function setTextValue(id, value) {
 function renderGymnasiumBreakdownInPayment(reservation) {
   const list = document.getElementById('paymentAddonFeesList');
   if (!list) return;
+  const breakdown = getGymnasiumBreakdown(reservation);
   const gymDetails = parseGymFeeDetails(reservation?.gym_fee_details);
-  const items = Array.isArray(gymDetails?.lineItems) ? gymDetails.lineItems : [];
+  const items = Array.isArray(breakdown?.lineItems)
+    ? breakdown.lineItems
+    : (Array.isArray(gymDetails?.lineItems) ? gymDetails.lineItems : []);
   if (items.length === 0) {
     list.innerHTML = '<p class="text-slate-500">No itemized Gymnasium fees.</p>';
     return;
@@ -388,10 +403,13 @@ async function savePaymentRecord(record) {
   }
 }
 
-async function updateReservationStatus(reservation) {
+async function updateReservationStatus(reservation, gymFeeDetailsPayload) {
   const updatedReservation = {
     ...reservation,
     status: 'Confirmed',
+    ...(gymFeeDetailsPayload
+      ? { gym_fee_details: gymFeeDetailsPayload, total_fee: gymFeeDetailsPayload.totalFee }
+      : {}),
   };
 
   await requestJson(`/api/reservations/${reservation.res_id}`, {
@@ -478,6 +496,8 @@ const addonDetails = selectedAddons.map(addon => ({
 const facilityFee = getFacilityFee(paymentState.selectedReservation);
 const addonTotal = selectedAddons.reduce((sum, addon) => sum + (Number(addon.addon_rate) || 0), 0);
 const totalDue = facilityFee + addonTotal;
+const gymBreakdown = getGymnasiumBreakdown(paymentState.selectedReservation);
+const gymFeeDetailsPayload = buildGymFeeDetailsPayload(gymBreakdown);
 
   if (!canEditReceiptNumber()) {
     alert('Only the Collecting Officer or Super Admin can enter the Official Receipt number.');
@@ -507,12 +527,14 @@ const totalDue = facilityFee + addonTotal;
   facility: getReservationFacilityName(paymentState.selectedReservation),
   purpose: paymentState.selectedReservation.purpose ?? '',
   date_of_use: paymentState.selectedReservation.date_of_use ?? paymentState.selectedReservation.reservation_date ?? '',
+  end_date_of_use: paymentState.selectedReservation.end_date_of_use ?? paymentState.selectedReservation.date_of_use ?? paymentState.selectedReservation.reservation_date ?? '',
   start_time: paymentState.selectedReservation.start_time ?? '',
   end_time: paymentState.selectedReservation.end_time ?? '',
 
   facility_fee: facilityFee,
   addon_fee_total: addonTotal,
   total_amount_due: totalDue,
+  gym_fee_details: gymFeeDetailsPayload,
 
  selected_addons: addonDetails,
 
@@ -525,7 +547,7 @@ const totalDue = facilityFee + addonTotal;
 
 await savePaymentRecord(paymentRecord);
 saveAddonSelection(paymentState.selectedReservation, addonIds);
-await updateReservationStatus(paymentState.selectedReservation);
+await updateReservationStatus(paymentState.selectedReservation, gymFeeDetailsPayload);
 
 alert('Payment confirmed successfully.');
 

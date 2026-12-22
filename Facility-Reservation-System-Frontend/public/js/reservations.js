@@ -4,7 +4,9 @@ import {
   GYMNASIUM_PACKAGES,
   GYMNASIUM_PERSONNEL,
   GYMNASIUM_STANDARD_FEES,
+  buildGymFeeDetailsPayload,
   computeGymnasiumFeeBreakdown,
+  countReservationDays,
   createDefaultGymFeeConfig,
   detectScheduleContext,
   formatPeso,
@@ -146,6 +148,12 @@ function setModalError(message) {
   banner.classList.remove('hidden');
 }
 
+function getSelectedReservationDays() {
+  const startDate = document.getElementById('newResDate')?.value || '';
+  const endDate = document.getElementById('newResEndDate')?.value || startDate;
+  return countReservationDays(startDate, endDate);
+}
+
 function renderGymnasiumFeeSection() {
   const container = document.getElementById('gymnasiumFeeSection');
   if (!container) return;
@@ -160,7 +168,8 @@ function renderGymnasiumFeeSection() {
     return;
   }
 
-  const breakdown = computeGymnasiumFeeBreakdown(reservationState.gymConfig);
+  const days = getSelectedReservationDays();
+  const breakdown = computeGymnasiumFeeBreakdown(reservationState.gymConfig, { days });
   const cfg = breakdown.config;
 
   if (!canApplyFee) {
@@ -211,6 +220,7 @@ function renderGymnasiumFeeSection() {
 
   const standardFeesHtml = GYMNASIUM_STANDARD_FEES.map((fee) => {
     const checked = cfg.standardFees.includes(fee.id);
+    const amountLabel = fee.perDay ? `${formatPeso(fee.amount)}/day` : formatPeso(fee.amount);
     return `
       <label class="flex cursor-pointer items-center justify-between gap-2 rounded-lg border border-slate-200 bg-white px-3 py-2 text-xs">
         <span class="flex items-center gap-2 font-semibold text-slate-700">
@@ -220,9 +230,9 @@ function renderGymnasiumFeeSection() {
             ${checked ? 'checked' : ''}
             class="gym-standard-cb h-4 w-4 rounded border-slate-300 text-blue-600 focus:ring-blue-500"
           >
-          <span>${escapeHtml(fee.label)}</span>
+          <span>${escapeHtml(fee.label)}${fee.perDay ? ' <span class="font-medium text-slate-500">(paid every day)</span>' : ''}</span>
         </span>
-        <span class="font-bold text-slate-800">${escapeHtml(formatPeso(fee.amount))}</span>
+        <span class="font-bold text-slate-800">${escapeHtml(amountLabel)}</span>
       </label>
     `;
   }).join('');
@@ -804,18 +814,9 @@ async function saveReservation() {
   };
 
   if (isGymnasiumFacility(facility) && isSuperAdmin()) {
-    const breakdown = computeGymnasiumFeeBreakdown(reservationState.gymConfig);
-    reservation.gym_fee_details = {
-      ...breakdown.config,
-      packageName: breakdown.package.name,
-      residencyLabel: breakdown.residencyLabel,
-      packageAmount: breakdown.packageAmount,
-      standardTotal: breakdown.standardTotal,
-      addonTotal: breakdown.addonTotal,
-      operatorsTotal: breakdown.operatorsTotal,
-      lineItems: breakdown.lineItems,
-      totalFee: breakdown.totalFee,
-    };
+    const days = countReservationDays(startDate, endDate);
+    const breakdown = computeGymnasiumFeeBreakdown(reservationState.gymConfig, { days });
+    reservation.gym_fee_details = buildGymFeeDetailsPayload(breakdown);
     reservation.total_fee = breakdown.totalFee;
   } else if (!isGymnasiumFacility(facility)) {
     reservation.gym_fee_details = null;
