@@ -12,7 +12,7 @@ import {
   formatPeso,
   isGymnasiumFacility,
   parseGymFeeDetails,
-} from './gymnasiumFees.js?v=20261228-13';
+} from './gymnasiumFees.js?v=20261228-14';
 import {
   buildDateRangeList,
   formatScheduleDate,
@@ -25,13 +25,16 @@ import {
   hasVaryingDayTimes,
   isDurationMode,
   normalizeScheduleTime,
-} from './daySchedules.js?v=20261228-13';
+} from './daySchedules.js?v=20261228-14';
 import { escapeHtml, getStatusClass, formatDateOnly, showToast } from './utils.js';
 
 const API_BASE = window.API_BASE || window.location.origin;
+// Half Day is intentionally not offered for new reservations. Existing records
+// saved with half_day still display and compute correctly (see daySchedules.js
+// and gymnasiumFees.js), and renderDailyScheduleSection adds a legacy option
+// for those days only.
 const DURATION_MODE_OPTIONS = [
   { value: 'whole_day', label: 'Whole Day' },
-  { value: 'half_day', label: 'Half Day' },
   { value: 'by_hour', label: 'By Hour' },
 ];
 
@@ -384,12 +387,18 @@ function renderDailyScheduleSection() {
       const feeHtml = isGym
         ? `<p class="mt-1 text-[11px] font-bold text-slate-500" data-day-fee="${index}">—</p>`
         : '';
+      // Legacy reservations saved with Half Day keep showing that value when
+      // edited; it is not offered for any other day.
+      const modeOptions =
+        day.durationMode === 'half_day'
+          ? [...DURATION_MODE_OPTIONS, { value: 'half_day', label: 'Half Day (legacy)' }]
+          : DURATION_MODE_OPTIONS;
       const durationHtml = canPickDuration
         ? `
           <div>
             <label class="mb-1 block text-[10px] font-bold uppercase tracking-wide text-slate-400" for="dayDuration${index}">Billing</label>
             <select id="dayDuration${index}" data-day-duration="${index}" class="w-full rounded-lg border border-slate-200 bg-white px-2.5 py-2 text-xs outline-none transition focus:border-blue-500 focus:ring-2 focus:ring-blue-100">
-              ${DURATION_MODE_OPTIONS.map(
+              ${modeOptions.map(
                 (option) =>
                   `<option value="${option.value}" ${option.value === day.durationMode ? 'selected' : ''}>${option.label}</option>`
               ).join('')}
@@ -706,7 +715,7 @@ function renderGymnasiumFeeSection() {
       </div>
 
       <!-- Duration & Billing note -->
-      <p class="text-[10px] font-medium text-slate-500">Duration &amp; Billing Options are set per day in the Daily Schedule section. Whole Day, Half Day, and By Hour rates are managed in System Settings under Daily Schedule &amp; Billing.</p>
+      <p class="text-[10px] font-medium text-slate-500">Duration &amp; Billing Options are set per day in the Daily Schedule section. Whole Day and By Hour rates are managed in System Settings under Daily Schedule &amp; Billing.</p>
 
       <!-- Standard Fees -->
       <div>

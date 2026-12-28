@@ -481,8 +481,9 @@ export function computeGymnasiumFeeBreakdown(config, options = {}) {
   });
   const masterRates = ratesForPackage(pkg);
 
-  // Whole Day uses the package rate for the day. Half Day is a flat rate per
-  // day, and By Hour is the package's hourly rate times the billed hours.
+  // Whole Day uses the package rate for the day, and By Hour is the package's
+  // hourly rate times the billed hours. Half Day is kept only for legacy
+  // reservations saved before the option was removed from the reservation form.
   const dailyBaseFor = (rates, mode, hours) => {
     if (mode === 'half_day') return roundMoney(rates.halfDayRate);
     if (mode === 'by_hour') return roundMoney(rates.hourlyRate * hours);
