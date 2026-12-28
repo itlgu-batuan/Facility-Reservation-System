@@ -96,7 +96,15 @@ export function parseDaySchedules(raw) {
       if (!date || !startTime || !endTime) return null;
       const requestedMode = entry.durationMode ?? entry.duration_mode;
       const durationMode = isDurationMode(requestedMode) ? requestedMode : null;
-      return { date, startTime, endTime, durationMode };
+      const requestedPackage = String(entry.packageId ?? entry.package_id ?? '').trim();
+      const packageId = /^[A-Za-z0-9_-]{1,64}$/.test(requestedPackage) ? requestedPackage : '';
+      return {
+        date,
+        startTime,
+        endTime,
+        durationMode,
+        ...(packageId ? { packageId } : {}),
+      };
     })
     .filter(Boolean)
     .sort((a, b) => a.date.localeCompare(b.date));
@@ -136,13 +144,20 @@ export function getReservationDaySchedules(reservation) {
   const direct = parseDaySchedules(
     reservation.day_schedules ?? reservation.daySchedules
   );
-  if (direct.length) return direct;
-
   const gymDetails = parseGymDetails(reservation.gym_fee_details);
-  if (gymDetails && Array.isArray(gymDetails.daySchedules)) {
-    return parseDaySchedules(gymDetails.daySchedules);
+  const fromGym = gymDetails && Array.isArray(gymDetails.daySchedules)
+    ? parseDaySchedules(gymDetails.daySchedules)
+    : [];
+  if (direct.length) {
+    if (!fromGym.length) return direct;
+    const gymByDate = new Map(fromGym.map((day) => [day.date, day]));
+    return direct.map((day) => {
+      if (day.packageId) return day;
+      const packageId = gymByDate.get(day.date)?.packageId;
+      return packageId ? { ...day, packageId } : day;
+    });
   }
-  return [];
+  return fromGym;
 }
 
 export function getReservationScheduleDays(reservation) {
@@ -179,6 +194,7 @@ export function getDayWindowForDate(reservation, dateKey) {
           startTime: entry.startTime,
           endTime: entry.endTime,
           durationMode: entry.durationMode,
+          ...(entry.packageId ? { packageId: entry.packageId } : {}),
         }
       : null;
   }

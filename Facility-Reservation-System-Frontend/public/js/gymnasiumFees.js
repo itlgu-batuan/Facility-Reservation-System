@@ -306,6 +306,7 @@ export function createDefaultGymFeeConfig() {
     residency: 'resident',
     packageId: 'pkg_1_1',
     durationMode: 'whole_day',
+    customPackagePerDay: false,
     standardFees: ['mayors_permit', 'police_cert', 'garbage_deposit'],
     addons: [],
     isWeekend: false,
@@ -386,7 +387,7 @@ export function buildGymFeeDetailsPayload(breakdown) {
   return {
     ...breakdown.config,
     days: breakdown.days,
-    packageName: breakdown.package.name,
+    packageName: breakdown.packageName || breakdown.package.name,
     residencyLabel: breakdown.residencyLabel,
     packageAmount: breakdown.packageAmount,
     waivedPackageAmount: breakdown.waivedPackageAmount || 0,
@@ -467,27 +468,34 @@ export function computeGymnasiumFeeBreakdown(config, options = {}) {
   const residency = safe.residency === 'non_resident' ? 'non_resident' : 'resident';
   const pkg = catalog.packages.find((p) => p.id === safe.packageId) || catalog.packages[0];
   const isNonResident = residency === 'non_resident';
-  const packageRate = isNonResident ? pkg.nonResidentRate : pkg.residentRate;
-  const halfDayRate = isNonResident ? pkg.halfDayNonResidentRate : pkg.halfDayResidentRate;
-  const hourlyRate = isNonResident ? pkg.hourlyNonResidentRate : pkg.hourlyResidentRate;
   const packageWaived = Boolean(
     options.waivePackage ?? safe.packageWaived ?? safe.isFreePackage ?? safe.is_free
   );
   const fallbackMode = DURATION_MODES.includes(safe.durationMode) ? safe.durationMode : 'whole_day';
   const residencyLabel = isNonResident ? 'Non Resident' : 'Resident';
 
+  const ratesForPackage = (targetPkg) => ({
+    packageRate: isNonResident ? targetPkg.nonResidentRate : targetPkg.residentRate,
+    halfDayRate: isNonResident ? targetPkg.halfDayNonResidentRate : targetPkg.halfDayResidentRate,
+    hourlyRate: isNonResident ? targetPkg.hourlyNonResidentRate : targetPkg.hourlyResidentRate,
+  });
+  const masterRates = ratesForPackage(pkg);
+
   // Whole Day uses the package rate for the day. Half Day is a flat rate per
   // day, and By Hour is the package's hourly rate times the billed hours.
-  const dailyBaseFor = (mode, hours) => {
-    if (mode === 'half_day') return roundMoney(halfDayRate);
-    if (mode === 'by_hour') return roundMoney(hourlyRate * hours);
-    return roundMoney(packageRate);
+  const dailyBaseFor = (rates, mode, hours) => {
+    if (mode === 'half_day') return roundMoney(rates.halfDayRate);
+    if (mode === 'by_hour') return roundMoney(rates.hourlyRate * hours);
+    return roundMoney(rates.packageRate);
   };
 
   const rawScheduleDays = Array.isArray(options.daySchedules)
     ? options.daySchedules.filter((entry) => entry && typeof entry === 'object')
     : [];
   const hasDaySchedules = rawScheduleDays.length > 0;
+  const customPackagePerDay =
+    Boolean(safe.customPackagePerDay) && hasDaySchedules && rawScheduleDays.length > 1;
+  safe.customPackagePerDay = customPackagePerDay;
 
   let days;
   if (hasDaySchedules) {
@@ -529,12 +537,19 @@ export function computeGymnasiumFeeBreakdown(config, options = {}) {
             ? calculateBillableHours(startTime, endTime)
             : resolveBillableHours({}, { ...safe, billableHours: entry.billableHours })
           : null;
-      const base = dailyBaseFor(mode, hours);
+      const requestedPackageId = String(entry.packageId ?? entry.package_id ?? '').trim();
+      const dayPkg = customPackagePerDay
+        ? catalog.packages.find((candidate) => candidate.id === requestedPackageId) || pkg
+        : pkg;
+      const base = dailyBaseFor(ratesForPackage(dayPkg), mode, hours);
       return {
         date: String(entry.date ?? '').trim(),
         startTime,
         endTime,
         durationMode: mode,
+        ...(customPackagePerDay
+          ? { packageId: dayPkg.id, packageName: dayPkg.name }
+          : {}),
         durationLabel: durationLabelFor(mode, hours),
         billableHours: hours,
         dailyBaseAmount: base,
@@ -566,7 +581,8 @@ export function computeGymnasiumFeeBreakdown(config, options = {}) {
 
     packageLineItems = scheduleDays.map((day) => {
       const dateLabel = shortScheduleDateLabel(day.date);
-      const baseLabel = `${pkg.name} (${residencyLabel})${dateLabel ? ` — ${dateLabel}` : ''} · ${day.durationLabel}`;
+      const dayPackageName = day.packageName || pkg.name;
+      const baseLabel = `${dayPackageName} (${residencyLabel})${dateLabel ? ` — ${dateLabel}` : ''} · ${day.durationLabel}`;
       return {
         label: packageWaived ? `${baseLabel} — FREE` : baseLabel,
         amount: day.amount,
@@ -574,6 +590,9 @@ export function computeGymnasiumFeeBreakdown(config, options = {}) {
         startTime: day.startTime,
         endTime: day.endTime,
         durationMode: day.durationMode,
+        ...(day.packageId
+          ? { packageId: day.packageId, packageName: day.packageName }
+          : {}),
         durationLabel: day.durationLabel,
         billableHours: day.billableHours,
         dailyBaseAmount: day.dailyBaseAmount,
@@ -582,7 +601,7 @@ export function computeGymnasiumFeeBreakdown(config, options = {}) {
   } else {
     durationMode = fallbackMode;
     billableHours = durationMode === 'by_hour' ? resolveBillableHours(options, safe) : null;
-    dailyBaseAmount = dailyBaseFor(durationMode, billableHours);
+    dailyBaseAmount = dailyBaseFor(masterRates, durationMode, billableHours);
     originalPackageAmount = roundMoney(dailyBaseAmount * days);
     durationLabel = durationLabelFor(durationMode, billableHours);
     const packageLineLabel = `${pkg.name} (${residencyLabel}) — ${durationLabel} × ${days} ${days === 1 ? 'day' : 'days'}`;
@@ -595,6 +614,12 @@ export function computeGymnasiumFeeBreakdown(config, options = {}) {
   }
 
   const packageAmount = packageWaived ? 0 : originalPackageAmount;
+  const packageName = customPackagePerDay
+    ? (() => {
+        const names = new Set(scheduleDays.map((day) => day.packageName));
+        return names.size === 1 ? scheduleDays[0].packageName : 'Customized per Day';
+      })()
+    : pkg.name;
 
   const nightDays = scheduleDays
     ? scheduleDays.filter((day) => scheduleHasNightOvertime(day.startTime, day.endTime)).length
@@ -659,8 +684,17 @@ export function computeGymnasiumFeeBreakdown(config, options = {}) {
   ];
 
   return {
-    config: { ...safe, residency, packageId: pkg.id, days, packageWaived, durationMode },
+    config: {
+      ...safe,
+      residency,
+      packageId: pkg.id,
+      days,
+      packageWaived,
+      durationMode,
+      customPackagePerDay,
+    },
     package: pkg,
+    packageName,
     residencyLabel,
     durationMode,
     durationLabel,

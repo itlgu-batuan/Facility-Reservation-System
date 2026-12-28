@@ -64,6 +64,11 @@ function listDateRange(startDate, endDate, cap = MAX_SCHEDULE_DAYS) {
   return dates;
 }
 
+function normalizePackageId(value) {
+  const packageId = String(value ?? '').trim();
+  return /^[A-Za-z0-9_-]{1,64}$/.test(packageId) ? packageId : '';
+}
+
 function parseDaySchedules(raw) {
   if (!raw) return [];
   let source = raw;
@@ -89,7 +94,14 @@ function parseDaySchedules(raw) {
       if (!date || !startTime || !endTime) return null;
       const requestedMode = entry.durationMode ?? entry.duration_mode;
       const durationMode = DURATION_MODES.includes(requestedMode) ? requestedMode : null;
-      return { date, startTime, endTime, durationMode };
+      const packageId = normalizePackageId(entry.packageId ?? entry.package_id);
+      return {
+        date,
+        startTime,
+        endTime,
+        durationMode,
+        ...(packageId ? { packageId } : {}),
+      };
     })
     .filter(Boolean)
     .sort((a, b) => a.date.localeCompare(b.date));
@@ -149,7 +161,14 @@ function normalizeDaySchedulesInput(raw, options = {}) {
     if (facilityIsGym) {
       const requestedMode = entry.durationMode ?? entry.duration_mode ?? 'whole_day';
       const durationMode = DURATION_MODES.includes(requestedMode) ? requestedMode : 'whole_day';
-      list.push({ date, startTime, endTime, durationMode });
+      const packageId = normalizePackageId(entry.packageId ?? entry.package_id);
+      list.push({
+        date,
+        startTime,
+        endTime,
+        durationMode,
+        ...(packageId ? { packageId } : {}),
+      });
     } else {
       list.push({ date, startTime, endTime });
     }

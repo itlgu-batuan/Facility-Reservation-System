@@ -12,7 +12,7 @@ import {
   formatPeso,
   isGymnasiumFacility,
   parseGymFeeDetails,
-} from './gymnasiumFees.js?v=20261228-12';
+} from './gymnasiumFees.js?v=20261228-13';
 import {
   buildDateRangeList,
   formatScheduleDate,
@@ -25,7 +25,7 @@ import {
   hasVaryingDayTimes,
   isDurationMode,
   normalizeScheduleTime,
-} from './daySchedules.js?v=20261228-12';
+} from './daySchedules.js?v=20261228-13';
 import { escapeHtml, getStatusClass, formatDateOnly, showToast } from './utils.js';
 
 const API_BASE = window.API_BASE || window.location.origin;
@@ -229,6 +229,11 @@ function getSelectedDateRange() {
   return { startDate, endDate: endDateValue || startDate };
 }
 
+function normalizeDayPackageId(value) {
+  const packageId = String(value ?? '').trim();
+  return GYMNASIUM_PACKAGES.some((pkg) => pkg.id === packageId) ? packageId : '';
+}
+
 function getActiveDaySchedules() {
   const { startDate, endDate } = getSelectedDateRange();
   const dates = buildDateRangeList(startDate, endDate);
@@ -237,12 +242,16 @@ function getActiveDaySchedules() {
   return dates
     .map((date) => byDate.get(date))
     .filter(Boolean)
-    .map((day) => ({
-      date: day.date,
-      startTime: normalizeScheduleTime(day.startTime),
-      endTime: normalizeScheduleTime(day.endTime),
-      durationMode: isDurationMode(day.durationMode) ? day.durationMode : 'whole_day',
-    }));
+    .map((day) => {
+      const packageId = normalizeDayPackageId(day.packageId);
+      return {
+        date: day.date,
+        startTime: normalizeScheduleTime(day.startTime),
+        endTime: normalizeScheduleTime(day.endTime),
+        durationMode: isDurationMode(day.durationMode) ? day.durationMode : 'whole_day',
+        ...(packageId ? { packageId } : {}),
+      };
+    });
 }
 
 function syncDaySchedulesFromInputs({ resetTimes = false } = {}) {
@@ -254,9 +263,21 @@ function syncDaySchedulesFromInputs({ resetTimes = false } = {}) {
     ? reservationState.gymConfig.durationMode
     : 'whole_day';
   const existingByDate = new Map((reservationState.daySchedules || []).map((day) => [day.date, day]));
+  const customActive =
+    Boolean(reservationState.gymConfig.customPackagePerDay) && dates.length > 1;
+  if (!customActive) {
+    reservationState.gymConfig.customPackagePerDay = false;
+  }
+  const defaultPackageId =
+    normalizeDayPackageId(reservationState.gymConfig.packageId) ||
+    GYMNASIUM_PACKAGES[0]?.id ||
+    '';
 
   reservationState.daySchedules = dates.map((date) => {
     const previous = existingByDate.get(date);
+    const packageId = customActive
+      ? normalizeDayPackageId(previous?.packageId) || defaultPackageId
+      : '';
     return {
       date,
       startTime:
@@ -269,6 +290,7 @@ function syncDaySchedulesFromInputs({ resetTimes = false } = {}) {
         previous && isDurationMode(previous.durationMode)
           ? previous.durationMode
           : defaultMode,
+      ...(packageId ? { packageId } : {}),
     };
   });
 }
@@ -276,21 +298,35 @@ function syncDaySchedulesFromInputs({ resetTimes = false } = {}) {
 function buildDaySchedulesPayload(days) {
   const facility = document.getElementById('newResFacility')?.value || '';
   const isGym = isGymnasiumFacility(facility);
+  const customActive =
+    isGym &&
+    Boolean(reservationState.gymConfig.customPackagePerDay) &&
+    Array.isArray(days) &&
+    days.length > 1;
+  const defaultPackageId =
+    normalizeDayPackageId(reservationState.gymConfig.packageId) ||
+    GYMNASIUM_PACKAGES[0]?.id ||
+    '';
 
-  return days.map((day) =>
-    isGym
-      ? {
-          date: day.date,
-          startTime: day.startTime,
-          endTime: day.endTime,
-          durationMode: isDurationMode(day.durationMode) ? day.durationMode : 'whole_day',
-        }
-      : {
-          date: day.date,
-          startTime: day.startTime,
-          endTime: day.endTime,
-        }
-  );
+  return days.map((day) => {
+    if (!isGym) {
+      return {
+        date: day.date,
+        startTime: day.startTime,
+        endTime: day.endTime,
+      };
+    }
+    const packageId = customActive
+      ? normalizeDayPackageId(day.packageId) || defaultPackageId
+      : '';
+    return {
+      date: day.date,
+      startTime: day.startTime,
+      endTime: day.endTime,
+      durationMode: isDurationMode(day.durationMode) ? day.durationMode : 'whole_day',
+      ...(packageId ? { packageId } : {}),
+    };
+  });
 }
 
 function updateDailyFeeLabels(breakdown) {
@@ -307,7 +343,13 @@ function updateDailyFeeLabels(breakdown) {
       return;
     }
     const free = Boolean(breakdown.packageWaived);
-    node.textContent = free ? 'Day fee: FREE' : `Day fee: ${formatPeso(day.amount)}`;
+    const packageSuffix =
+      breakdown.config?.customPackagePerDay && day.packageName
+        ? ` · ${day.packageName}`
+        : '';
+    node.textContent = free
+      ? `Day fee: FREE${packageSuffix}`
+      : `Day fee: ${formatPeso(day.amount)}${packageSuffix}`;
     node.className = `mt-1 text-[11px] font-bold ${free ? 'text-emerald-700' : 'text-blue-700'}`;
   });
 }
@@ -502,6 +544,67 @@ function renderGymnasiumFeeSection() {
     `;
   }).join('');
 
+  const canCustomizePackagePerDay =
+    breakdown.days > 1 &&
+    Array.isArray(breakdown.daySchedules) &&
+    breakdown.daySchedules.length > 1;
+  const customPackageEnabled = Boolean(cfg.customPackagePerDay);
+  const customPackagesHtml = customPackageEnabled
+    ? breakdown.daySchedules
+        .map((day, index) => {
+          const dayPackage =
+            GYMNASIUM_PACKAGES.find((pkg) => pkg.id === day.packageId) ||
+            GYMNASIUM_PACKAGES.find((pkg) => pkg.id === cfg.packageId) ||
+            GYMNASIUM_PACKAGES[0];
+          const selectedPackageId = dayPackage?.id || '';
+          const dayFeeLabel = packageFree ? 'FREE' : formatPeso(day.amount);
+          const packageOptionsHtml = GYMNASIUM_PACKAGES.map(
+            (pkg) =>
+              `<option value="${escapeHtml(pkg.id)}" ${pkg.id === selectedPackageId ? 'selected' : ''}>${escapeHtml(pkg.name)}</option>`
+          ).join('');
+          return `
+            <div class="flex flex-col gap-2 rounded-xl border border-slate-200 bg-white px-3 py-2.5 sm:flex-row sm:items-center sm:justify-between">
+              <div class="min-w-0">
+                <p class="text-[10px] font-bold uppercase tracking-wide text-slate-400">Day ${index + 1}</p>
+                <p class="mt-0.5 text-xs font-extrabold text-slate-800">${escapeHtml(formatScheduleDate(day.date))}</p>
+                <p class="mt-0.5 text-[11px] font-medium text-slate-500">${escapeHtml(formatTime12(day.startTime))}–${escapeHtml(formatTime12(day.endTime))} · ${escapeHtml(day.durationLabel)} · <span class="font-bold ${packageFree ? 'text-emerald-700' : 'text-blue-700'}">${escapeHtml(dayFeeLabel)}</span></p>
+              </div>
+              <div class="w-full sm:w-auto sm:min-w-[190px]">
+                <label class="mb-1 block text-[10px] font-bold uppercase tracking-wide text-slate-400" for="gymDayPackage${index}">Package</label>
+                <select id="gymDayPackage${index}" data-gym-day-package="${escapeHtml(day.date)}" class="w-full rounded-lg border border-slate-200 bg-white px-2.5 py-2 text-xs font-semibold text-slate-700 outline-none transition focus:border-blue-500 focus:ring-2 focus:ring-blue-100">
+                  ${packageOptionsHtml}
+                </select>
+                <p class="mt-1 text-[10px] font-medium leading-snug text-slate-500">${escapeHtml(dayPackage?.inclusions || '')}</p>
+              </div>
+            </div>
+          `;
+        })
+        .join('')
+    : '';
+  const customToggleHtml = `
+    <label class="flex items-start gap-2.5 rounded-xl border px-3 py-2.5 transition ${
+      canCustomizePackagePerDay
+        ? 'cursor-pointer border-slate-200 bg-white hover:border-blue-300'
+        : 'cursor-not-allowed border-slate-200 bg-slate-50 opacity-70'
+    }">
+      <input
+        type="checkbox"
+        data-gym-custom-package
+        ${customPackageEnabled ? 'checked' : ''}
+        ${canCustomizePackagePerDay ? '' : 'disabled'}
+        class="gym-custom-package-cb mt-0.5 h-4 w-4 rounded border-slate-300 text-blue-600 focus:ring-blue-500 disabled:cursor-not-allowed"
+      >
+      <span class="min-w-0">
+        <span class="block text-xs font-bold text-slate-700">Customized multi-day reservation (different package per day)</span>
+        <span class="mt-0.5 block text-[10px] font-medium text-slate-500">${
+          canCustomizePackagePerDay
+            ? 'Enable this to assign a separate rental package to each scheduled day.'
+            : 'Available when the reservation covers at least 2 days.'
+        }</span>
+      </span>
+    </label>
+  `;
+
   const operatorsDisabled = !breakdown.operatorsEligible;
   const nightOvertimeDisabled = !breakdown.nightOvertimeEligible;
   const nightOperatorsDisabled = operatorsDisabled || nightOvertimeDisabled;
@@ -589,7 +692,17 @@ function renderGymnasiumFeeSection() {
       <!-- Packages -->
       <div>
         <p class="mb-1.5 text-[11px] font-bold uppercase tracking-wide text-slate-500">4. Gym Rental Package <span class="font-semibold normal-case tracking-normal text-slate-400">(Whole Day rate for 8 hrs)</span></p>
-        <div class="grid grid-cols-1 gap-2 sm:grid-cols-2">${packagesHtml}</div>
+        <div class="space-y-2">
+          ${customToggleHtml}
+          ${
+            customPackageEnabled
+              ? `<div>
+                  <p class="mb-1.5 text-[11px] font-semibold text-slate-500">Choose each day's package. That day's package rate and fee update automatically.</p>
+                  <div class="space-y-2">${customPackagesHtml}</div>
+                </div>`
+              : `<div class="grid grid-cols-1 gap-2 sm:grid-cols-2">${packagesHtml}</div>`
+          }
+        </div>
       </div>
 
       <!-- Duration & Billing note -->
@@ -709,6 +822,26 @@ function bindGymnasiumSectionEvents() {
 
   container.addEventListener('change', (e) => {
     const target = e.target;
+
+    if (target.classList.contains('gym-custom-package-cb')) {
+      const canCustomize = getSelectedReservationDays() > 1;
+      reservationState.gymConfig.customPackagePerDay =
+        Boolean(target.checked) && canCustomize;
+      syncDaySchedulesFromInputs();
+      renderGymnasiumFeeSection();
+      return;
+    }
+
+    if (target.matches('[data-gym-day-package]')) {
+      const date = target.dataset.gymDayPackage || '';
+      const packageId = normalizeDayPackageId(target.value);
+      const day = reservationState.daySchedules.find((entry) => entry.date === date);
+      if (day && packageId) {
+        day.packageId = packageId;
+        renderGymnasiumFeeSection();
+      }
+      return;
+    }
 
     if (target.classList.contains('gym-residency-radio')) {
       reservationState.gymConfig.residency = target.value;
@@ -1457,12 +1590,16 @@ async function editReservation(id) {
   const defaultMode = isDurationMode(reservationState.gymConfig.durationMode)
     ? reservationState.gymConfig.durationMode
     : 'whole_day';
-  reservationState.daySchedules = savedDaySchedules.map((day) => ({
-    date: day.date,
-    startTime: day.startTime,
-    endTime: day.endTime,
-    durationMode: isDurationMode(day.durationMode) ? day.durationMode : defaultMode,
-  }));
+  reservationState.daySchedules = savedDaySchedules.map((day) => {
+    const packageId = normalizeDayPackageId(day.packageId);
+    return {
+      date: day.date,
+      startTime: day.startTime,
+      endTime: day.endTime,
+      durationMode: isDurationMode(day.durationMode) ? day.durationMode : defaultMode,
+      ...(packageId ? { packageId } : {}),
+    };
+  });
   syncDaySchedulesFromInputs();
   syncScheduleContextFromInputs();
   renderDailyScheduleSection();
