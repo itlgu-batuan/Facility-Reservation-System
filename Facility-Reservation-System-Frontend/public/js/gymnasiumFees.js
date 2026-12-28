@@ -6,6 +6,10 @@ export const GYMNASIUM_DEFAULT_CATALOG = {
       inclusions: 'Venue Only',
       residentRate: 1000,
       nonResidentRate: 1500,
+      halfDayResidentRate: 500,
+      halfDayNonResidentRate: 750,
+      hourlyResidentRate: 125,
+      hourlyNonResidentRate: 187.5,
     },
     {
       id: 'pkg_1_2',
@@ -13,6 +17,10 @@ export const GYMNASIUM_DEFAULT_CATALOG = {
       inclusions: 'Venue, Industrial Fan',
       residentRate: 2000,
       nonResidentRate: 2500,
+      halfDayResidentRate: 1000,
+      halfDayNonResidentRate: 1250,
+      hourlyResidentRate: 250,
+      hourlyNonResidentRate: 312.5,
     },
     {
       id: 'pkg_1_3',
@@ -20,6 +28,10 @@ export const GYMNASIUM_DEFAULT_CATALOG = {
       inclusions: 'Venue, Industrial Fan, Ordinary Lights',
       residentRate: 3000,
       nonResidentRate: 3500,
+      halfDayResidentRate: 1500,
+      halfDayNonResidentRate: 1750,
+      hourlyResidentRate: 375,
+      hourlyNonResidentRate: 437.5,
     },
     {
       id: 'pkg_2',
@@ -27,6 +39,10 @@ export const GYMNASIUM_DEFAULT_CATALOG = {
       inclusions: 'Venue, Chairs, Bleachers, Lighting System, Built-in Sound System',
       residentRate: 4000,
       nonResidentRate: 5000,
+      halfDayResidentRate: 2000,
+      halfDayNonResidentRate: 2500,
+      hourlyResidentRate: 500,
+      hourlyNonResidentRate: 625,
     },
     {
       id: 'pkg_3',
@@ -34,6 +50,10 @@ export const GYMNASIUM_DEFAULT_CATALOG = {
       inclusions: 'Package 2 FREE, Industrial Fan',
       residentRate: 5000,
       nonResidentRate: 6000,
+      halfDayResidentRate: 2500,
+      halfDayNonResidentRate: 3000,
+      hourlyResidentRate: 625,
+      hourlyNonResidentRate: 750,
     },
     {
       id: 'pkg_4',
@@ -41,6 +61,10 @@ export const GYMNASIUM_DEFAULT_CATALOG = {
       inclusions: 'Package 3 FREE, Built-in Stage LED Wall Screen',
       residentRate: 15000,
       nonResidentRate: 17000,
+      halfDayResidentRate: 7500,
+      halfDayNonResidentRate: 8500,
+      hourlyResidentRate: 1875,
+      hourlyNonResidentRate: 2125,
     },
   ],
   standardFees: [
@@ -99,12 +123,18 @@ export function normalizeGymFeeCatalog(raw) {
   return {
     packages: defaults.packages.map((def) => {
       const item = findCatalogItem(source.packages, def.id) || {};
+      const residentRate = toMoney(item.residentRate, def.residentRate);
+      const nonResidentRate = toMoney(item.nonResidentRate, def.nonResidentRate);
       return {
         id: def.id,
         name: toText(item.name, def.name, 120),
         inclusions: toText(item.inclusions, def.inclusions, 500),
-        residentRate: toMoney(item.residentRate, def.residentRate),
-        nonResidentRate: toMoney(item.nonResidentRate, def.nonResidentRate),
+        residentRate,
+        nonResidentRate,
+        halfDayResidentRate: toMoney(item.halfDayResidentRate, roundMoney(residentRate / 2)),
+        halfDayNonResidentRate: toMoney(item.halfDayNonResidentRate, roundMoney(nonResidentRate / 2)),
+        hourlyResidentRate: toMoney(item.hourlyResidentRate, roundMoney(residentRate / 8)),
+        hourlyNonResidentRate: toMoney(item.hourlyNonResidentRate, roundMoney(nonResidentRate / 8)),
       };
     }),
     standardFees: defaults.standardFees.map((def) => {
@@ -414,19 +444,21 @@ export function computeGymnasiumFeeBreakdown(config, options = {}) {
   const catalog = resolveGymFeeCatalog(options, safe);
   const residency = safe.residency === 'non_resident' ? 'non_resident' : 'resident';
   const pkg = catalog.packages.find((p) => p.id === safe.packageId) || catalog.packages[0];
-  const packageRate = residency === 'non_resident' ? pkg.nonResidentRate : pkg.residentRate;
+  const isNonResident = residency === 'non_resident';
+  const packageRate = isNonResident ? pkg.nonResidentRate : pkg.residentRate;
+  const halfDayRate = isNonResident ? pkg.halfDayNonResidentRate : pkg.halfDayResidentRate;
+  const hourlyRate = isNonResident ? pkg.hourlyNonResidentRate : pkg.hourlyResidentRate;
   const packageWaived = Boolean(
     options.waivePackage ?? safe.packageWaived ?? safe.isFreePackage ?? safe.is_free
   );
   const fallbackMode = DURATION_MODES.includes(safe.durationMode) ? safe.durationMode : 'whole_day';
-  const residencyLabel = residency === 'non_resident' ? 'Non Resident' : 'Resident';
+  const residencyLabel = isNonResident ? 'Non Resident' : 'Resident';
 
-  // Every package rate covers one whole day (8 hours). Half Day is half of
-  // the package rate; By Hour is the package rate divided by 8 hours, times
-  // the billed hours, for each reservation day.
+  // Whole Day uses the package rate for the day. Half Day is a flat rate per
+  // day, and By Hour is the package's hourly rate times the billed hours.
   const dailyBaseFor = (mode, hours) => {
-    if (mode === 'half_day') return roundMoney(packageRate / 2);
-    if (mode === 'by_hour') return roundMoney((packageRate / 8) * hours);
+    if (mode === 'half_day') return roundMoney(halfDayRate);
+    if (mode === 'by_hour') return roundMoney(hourlyRate * hours);
     return roundMoney(packageRate);
   };
 

@@ -1,9 +1,10 @@
 import {
+  formatPeso,
   getDefaultGymFeeCatalog,
   getGymFeeCatalog,
   getGymFeeSettingsUpdatedAt,
   saveGymFeeCatalog,
-} from './gymnasiumFees.js?v=20261228-10';
+} from './gymnasiumFees.js?v=20261228-11';
 import { escapeHtml, showToast } from './utils.js';
 
 const settingsState = {
@@ -55,8 +56,8 @@ function renderPackagesSection(packages) {
         ${tableHead([
           { label: 'Rental Package', className: 'pb-2 pr-3 w-[18%]' },
           { label: 'Inclusions', className: 'pb-2 pr-3' },
-          { label: 'Resident Rate (₱)', className: 'pb-2 pr-3 text-right w-[16%]' },
-          { label: 'Non-Resident Rate (₱)', className: 'pb-2 text-right w-[16%]' },
+          { label: 'Whole Day Resident (₱)', className: 'pb-2 pr-3 text-right w-[16%]' },
+          { label: 'Whole Day Non-Resident (₱)', className: 'pb-2 text-right w-[16%]' },
         ])}
         <tbody>
           ${packages
@@ -70,10 +71,10 @@ function renderPackagesSection(packages) {
                     ${textField({ group: 'packages', id: pkg.id, field: 'inclusions', value: pkg.inclusions, label: `${pkg.name} inclusions` })}
                   </td>
                   <td class="py-2.5 pr-3">
-                    ${numberField({ group: 'packages', id: pkg.id, field: 'residentRate', value: pkg.residentRate, label: `${pkg.name} resident rate` })}
+                    ${numberField({ group: 'packages', id: pkg.id, field: 'residentRate', value: pkg.residentRate, label: `${pkg.name} whole day resident rate` })}
                   </td>
                   <td class="py-2.5">
-                    ${numberField({ group: 'packages', id: pkg.id, field: 'nonResidentRate', value: pkg.nonResidentRate, label: `${pkg.name} non-resident rate` })}
+                    ${numberField({ group: 'packages', id: pkg.id, field: 'nonResidentRate', value: pkg.nonResidentRate, label: `${pkg.name} whole day non-resident rate` })}
                   </td>
                 </tr>
               `
@@ -85,7 +86,55 @@ function renderPackagesSection(packages) {
   `;
   return sectionCard(
     'Gymnasium Rental Packages',
-    'Rental package names, inclusions, and resident / non-resident rates.',
+    'Rental package names, inclusions, and Whole Day resident / non-resident rates.',
+    body
+  );
+}
+
+function renderDailyBillingSection(packages) {
+  const body = `
+    <div class="overflow-x-auto">
+      <table class="w-full min-w-[700px] text-left">
+        ${tableHead([
+          { label: 'Rental Package', className: 'pb-2 pr-3 w-[24%]' },
+          { label: 'Resident Half Day (₱)', className: 'pb-2 pr-3 text-right w-[19%]' },
+          { label: 'Resident By Hour (₱/hr)', className: 'pb-2 pr-3 text-right w-[19%]' },
+          { label: 'Non-Resident Half Day (₱)', className: 'pb-2 pr-3 text-right w-[19%]' },
+          { label: 'Non-Resident By Hour (₱/hr)', className: 'pb-2 text-right w-[19%]' },
+        ])}
+        <tbody>
+          ${packages
+            .map(
+              (pkg) => `
+                <tr class="border-t border-slate-200/80 align-middle">
+                  <td class="py-2.5 pr-3">
+                    <p class="text-sm font-semibold text-slate-800">${escapeHtml(pkg.name)}</p>
+                    <p class="mt-0.5 text-[10px] font-medium text-slate-500">Whole Day: ${escapeHtml(formatPeso(pkg.residentRate))} resident · ${escapeHtml(formatPeso(pkg.nonResidentRate))} non-resident</p>
+                  </td>
+                  <td class="py-2.5 pr-3">
+                    ${numberField({ group: 'packages', id: pkg.id, field: 'halfDayResidentRate', value: pkg.halfDayResidentRate, label: `${pkg.name} resident half day rate` })}
+                  </td>
+                  <td class="py-2.5 pr-3">
+                    ${numberField({ group: 'packages', id: pkg.id, field: 'hourlyResidentRate', value: pkg.hourlyResidentRate, label: `${pkg.name} resident hourly rate` })}
+                  </td>
+                  <td class="py-2.5 pr-3">
+                    ${numberField({ group: 'packages', id: pkg.id, field: 'halfDayNonResidentRate', value: pkg.halfDayNonResidentRate, label: `${pkg.name} non-resident half day rate` })}
+                  </td>
+                  <td class="py-2.5">
+                    ${numberField({ group: 'packages', id: pkg.id, field: 'hourlyNonResidentRate', value: pkg.hourlyNonResidentRate, label: `${pkg.name} non-resident hourly rate` })}
+                  </td>
+                </tr>
+              `
+            )
+            .join('')}
+        </tbody>
+      </table>
+    </div>
+    <p class="mt-3 text-[11px] font-medium text-slate-500">Whole Day uses the package rate above. Half Day is a flat rate per reservation day. By Hour is charged as the hourly rate × billed hours per day (hours rounded up, max 8).</p>
+  `;
+  return sectionCard(
+    'Daily Schedule & Billing',
+    'Manage the Half Day and By Hour rates used by each day in the reservation Daily Schedule & Billing section.',
     body
   );
 }
@@ -239,6 +288,7 @@ function renderSettingsForm(catalog) {
   const safe = catalog || getGymFeeCatalog();
   container.innerHTML = [
     renderPackagesSection(safe.packages || []),
+    renderDailyBillingSection(safe.packages || []),
     renderStandardFeesSection(safe.standardFees || []),
     renderAddonsSection(safe.addons || []),
     renderPersonnelSection(safe.personnel || []),

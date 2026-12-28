@@ -12,7 +12,7 @@ import {
   formatPeso,
   isGymnasiumFacility,
   parseGymFeeDetails,
-} from './gymnasiumFees.js?v=20261228-10';
+} from './gymnasiumFees.js?v=20261228-11';
 import {
   buildDateRangeList,
   formatScheduleDate,
@@ -25,7 +25,7 @@ import {
   hasVaryingDayTimes,
   isDurationMode,
   normalizeScheduleTime,
-} from './daySchedules.js?v=20261228-10';
+} from './daySchedules.js?v=20261228-11';
 import { escapeHtml, getStatusClass, formatDateOnly, showToast } from './utils.js';
 
 const API_BASE = window.API_BASE || window.location.origin;
@@ -458,7 +458,7 @@ function renderGymnasiumFeeSection() {
           </div>
           <p class="mt-0.5 text-[11px] leading-snug text-slate-500">${escapeHtml(pkg.inclusions)}</p>
           <p class="mt-1 text-[10px] font-semibold text-slate-400">
-            Resident: ${escapeHtml(formatPeso(pkg.residentRate))} · Non-Resident: ${escapeHtml(formatPeso(pkg.nonResidentRate))}
+            Whole Day — Resident: ${escapeHtml(formatPeso(pkg.residentRate))} · Non-Resident: ${escapeHtml(formatPeso(pkg.nonResidentRate))}
           </p>
         </div>
       </label>
@@ -578,12 +578,12 @@ function renderGymnasiumFeeSection() {
 
       <!-- Packages -->
       <div>
-        <p class="mb-1.5 text-[11px] font-bold uppercase tracking-wide text-slate-500">4. Gym Rental Package <span class="font-semibold normal-case tracking-normal text-slate-400">(base rate for 8 hrs)</span></p>
+        <p class="mb-1.5 text-[11px] font-bold uppercase tracking-wide text-slate-500">4. Gym Rental Package <span class="font-semibold normal-case tracking-normal text-slate-400">(Whole Day rate for 8 hrs)</span></p>
         <div class="grid grid-cols-1 gap-2 sm:grid-cols-2">${packagesHtml}</div>
       </div>
 
       <!-- Duration & Billing note -->
-      <p class="text-[10px] font-medium text-slate-500">Duration &amp; Billing Options are set per day in the Daily Schedule section. Whole Day uses the package rate; Half Day is ½ of the package rate; By Hour is the package rate ÷ 8 hrs × billed hours.</p>
+      <p class="text-[10px] font-medium text-slate-500">Duration &amp; Billing Options are set per day in the Daily Schedule section. Whole Day, Half Day, and By Hour rates are managed in System Settings under Daily Schedule &amp; Billing.</p>
 
       <!-- Standard Fees -->
       <div>
