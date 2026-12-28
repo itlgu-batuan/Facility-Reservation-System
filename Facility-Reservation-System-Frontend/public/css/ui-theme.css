@@ -1104,3 +1104,37 @@ html[data-theme="dark"] .password-eye-toggle:hover {
   background-color: rgba(255, 255, 255, 0.08);
   color: #e2e8f0;
 }
+
+/* ---------- System Settings: clear tables & inputs in light mode ---------- */
+html[data-theme="light"] body[data-page="settings"] #settingsForm > section {
+  background-color: #f8fafc !important;
+  border-color: #cbd5e1 !important;
+  box-shadow: 0 1px 2px rgba(15, 23, 42, 0.04);
+}
+html[data-theme="light"] body[data-page="settings"] #settingsForm > section > div:first-child {
+  background-color: #eef2f7 !important;
+  border-bottom-color: #cbd5e1 !important;
+  border-radius: 0.75rem 0.75rem 0 0;
+}
+html[data-theme="light"] body[data-page="settings"] #settingsForm > section > div:first-child p {
+  color: #475569 !important;
+}
+html[data-theme="light"] body[data-page="settings"] #settingsForm table thead th {
+  color: #475569 !important;
+}
+html[data-theme="light"] body[data-page="settings"] #settingsForm table tbody tr {
+  border-top-color: #cbd5e1 !important;
+}
+html[data-theme="light"] body[data-page="settings"] #settingsForm input {
+  background-color: #ffffff !important;
+  border-color: #94a3b8 !important;
+  color: #0f172a !important;
+  box-shadow: 0 1px 2px rgba(15, 23, 42, 0.06);
+}
+html[data-theme="light"] body[data-page="settings"] #settingsForm input:hover {
+  border-color: #64748b !important;
+}
+html[data-theme="light"] body[data-page="settings"] #settingsForm input:focus {
+  border-color: var(--emerald-500) !important;
+  box-shadow: 0 0 0 4px rgba(16, 185, 129, 0.16) !important;
+}
