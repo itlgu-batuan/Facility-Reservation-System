@@ -12,7 +12,7 @@ import {
   formatPeso,
   isGymnasiumFacility,
   parseGymFeeDetails,
-} from './gymnasiumFees.js?v=20261228-11';
+} from './gymnasiumFees.js?v=20261228-12';
 import {
   buildDateRangeList,
   formatScheduleDate,
@@ -25,7 +25,7 @@ import {
   hasVaryingDayTimes,
   isDurationMode,
   normalizeScheduleTime,
-} from './daySchedules.js?v=20261228-11';
+} from './daySchedules.js?v=20261228-12';
 import { escapeHtml, getStatusClass, formatDateOnly, showToast } from './utils.js';
 
 const API_BASE = window.API_BASE || window.location.origin;
@@ -503,6 +503,16 @@ function renderGymnasiumFeeSection() {
   }).join('');
 
   const operatorsDisabled = !breakdown.operatorsEligible;
+  const nightOvertimeDisabled = !breakdown.nightOvertimeEligible;
+  const nightOperatorsDisabled = operatorsDisabled || nightOvertimeDisabled;
+  const nightDaysLabel = `${breakdown.nightDays} of ${breakdown.days} ${breakdown.days === 1 ? 'day' : 'days'}`;
+  const operatorHelpHtml = nightOvertimeDisabled
+    ? operatorsDisabled
+      ? '<p class="mt-2 text-[11px] font-medium text-amber-700">Check Weekend or Holiday to assign day shifts. Night Overtime and Night operator shifts are available only when a scheduled day includes 6:00 PM–11:59 PM.</p>'
+      : '<p class="mt-2 text-[11px] font-medium text-slate-500">Night Overtime and Night operator shifts are available only when a scheduled day includes 6:00 PM–11:59 PM.</p>'
+    : operatorsDisabled
+      ? '<p class="mt-2 text-[11px] font-medium text-amber-700">Check Weekend, Holiday, or Night Overtime above to assign operator shifts.</p>'
+      : `<p class="mt-2 text-[11px] font-medium text-slate-500">Night Overtime applies to ${nightDaysLabel} (6:00 PM–11:59 PM). Night operator rates are charged per qualifying day.</p>`;
   const personnelRowsHtml = GYMNASIUM_PERSONNEL.map((person) => {
     const op = cfg.operators[person.id] || {};
     return `
@@ -522,13 +532,13 @@ function renderGymnasiumFeeSection() {
           </label>
         </td>
         <td class="py-2 pl-2 text-center">
-          <label class="inline-flex items-center gap-1.5 text-xs ${operatorsDisabled ? 'opacity-45 cursor-not-allowed' : 'cursor-pointer'}">
+          <label class="inline-flex items-center gap-1.5 text-xs ${nightOperatorsDisabled ? 'opacity-45 cursor-not-allowed' : 'cursor-pointer'}">
             <input
               type="checkbox"
               data-gym-op="${person.id}"
               data-shift="night"
-              ${op.night ? 'checked' : ''}
-              ${operatorsDisabled ? 'disabled' : ''}
+              ${op.night && !nightOperatorsDisabled ? 'checked' : ''}
+              ${nightOperatorsDisabled ? 'disabled' : ''}
               class="gym-op-cb h-4 w-4 rounded border-slate-300 text-blue-600 focus:ring-blue-500"
             >
             <span class="font-semibold text-slate-600">${escapeHtml(formatPeso(person.nightRate))}</span>
@@ -601,7 +611,7 @@ function renderGymnasiumFeeSection() {
       <div class="rounded-xl border border-slate-200 bg-white p-3">
         <div class="mb-2">
           <p class="text-[11px] font-bold uppercase tracking-wide text-slate-700">5. Caretaker / Operators Fee</p>
-          <p class="text-[11px] text-slate-500">Applies per day or night only during weekends, holidays, and Night Overtime (6:00 PM–11:59 PM is auto-flagged).</p>
+          <p class="text-[11px] text-slate-500">Day shifts apply during weekends, holidays, or Night Overtime. Night shifts are paid per scheduled day that includes 6:00 PM–11:59 PM.</p>
         </div>
 
         <div class="mb-3 flex flex-wrap gap-3 rounded-lg bg-slate-50 px-3 py-2 text-xs">
@@ -613,8 +623,8 @@ function renderGymnasiumFeeSection() {
             <input type="checkbox" data-gym-context="isHoliday" ${cfg.isHoliday ? 'checked' : ''} class="gym-context-cb h-3.5 w-3.5 rounded border-slate-300 text-blue-600">
             <span>Holiday</span>
           </label>
-          <label class="inline-flex cursor-pointer items-center gap-1.5 font-semibold text-slate-700">
-            <input type="checkbox" data-gym-context="isNightOvertime" ${cfg.isNightOvertime ? 'checked' : ''} class="gym-context-cb h-3.5 w-3.5 rounded border-slate-300 text-blue-600">
+          <label class="inline-flex items-center gap-1.5 font-semibold ${nightOvertimeDisabled ? 'cursor-not-allowed text-slate-400' : 'cursor-pointer text-slate-700'}" title="${nightOvertimeDisabled ? 'Available only when a scheduled day includes 6:00 PM–11:59 PM.' : 'Auto-flagged when a scheduled day includes 6:00 PM–11:59 PM.'}">
+            <input type="checkbox" data-gym-context="isNightOvertime" ${!nightOvertimeDisabled && cfg.isNightOvertime ? 'checked' : ''} ${nightOvertimeDisabled ? 'disabled' : ''} class="gym-context-cb h-3.5 w-3.5 rounded border-slate-300 text-blue-600 disabled:cursor-not-allowed">
             <span>Night Overtime</span>
           </label>
         </div>
@@ -630,11 +640,7 @@ function renderGymnasiumFeeSection() {
           <tbody>${personnelRowsHtml}</tbody>
         </table>
 
-        ${
-          operatorsDisabled
-            ? '<p class="mt-2 text-[11px] font-medium text-amber-700">Check Weekend, Holiday, or Night Overtime above to assign operator shifts.</p>'
-            : ''
-        }
+        ${operatorHelpHtml}
       </div>
 
       <!-- Summary Breakdown -->
@@ -685,8 +691,14 @@ function syncScheduleContextFromInputs() {
   if (!reservationState.manualContextOverrides.weekend) {
     reservationState.gymConfig.isWeekend = isWeekend;
   }
-  if (!reservationState.manualContextOverrides.night) {
-    reservationState.gymConfig.isNightOvertime = isNightOvertime;
+  if (!isNightOvertime) {
+    reservationState.gymConfig.isNightOvertime = false;
+    reservationState.manualContextOverrides.night = false;
+    Object.values(reservationState.gymConfig.operators || {}).forEach((selection) => {
+      if (selection && typeof selection === 'object') selection.night = false;
+    });
+  } else if (!reservationState.manualContextOverrides.night) {
+    reservationState.gymConfig.isNightOvertime = true;
   }
 }
 
@@ -732,6 +744,7 @@ function bindGymnasiumSectionEvents() {
 
     if (target.classList.contains('gym-context-cb')) {
       const key = target.dataset.gymContext;
+      if (key === 'isNightOvertime' && target.disabled) return;
       reservationState.gymConfig[key] = target.checked;
       if (key === 'isWeekend') reservationState.manualContextOverrides.weekend = true;
       if (key === 'isNightOvertime') reservationState.manualContextOverrides.night = true;

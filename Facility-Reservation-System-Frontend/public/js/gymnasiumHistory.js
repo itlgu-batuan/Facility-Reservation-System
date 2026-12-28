@@ -1,5 +1,5 @@
 import { escapeHtml } from './utils.js';
-import { isGymnasiumFacility } from './gymnasiumFees.js?v=20261228-11';
+import { isGymnasiumFacility } from './gymnasiumFees.js?v=20261228-12';
 
 const API_BASE = window.API_BASE || window.location.origin;
 

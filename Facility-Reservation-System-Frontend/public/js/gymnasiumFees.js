@@ -273,19 +273,32 @@ export function detectScheduleContext(dateStr, startTime, endTime) {
     isWeekend = day === 0 || day === 6;
   }
 
-  const parseHour = (t) => {
+  const parseMinutes = (t) => {
     if (!t) return null;
-    const h = Number(String(t).split(':')[0]);
-    return Number.isNaN(h) ? null : h;
+    const match = String(t).trim().match(/^(\d{1,2}):(\d{2})(?::\d{2})?$/);
+    if (!match) return null;
+    const hours = Number(match[1]);
+    const minutes = Number(match[2]);
+    if (!Number.isFinite(hours) || !Number.isFinite(minutes) || hours > 23 || minutes > 59) {
+      return null;
+    }
+    return hours * 60 + minutes;
   };
 
-  const startHour = parseHour(startTime);
-  const endHour = parseHour(endTime);
+  const startMinutes = parseMinutes(startTime);
+  const endMinutes = parseMinutes(endTime);
+  const nightStartMinutes = 18 * 60;
   const isNightOvertime =
-    (startHour !== null && (startHour >= 18 || startHour < 6)) ||
-    (endHour !== null && (endHour > 18 || (endHour === 18 && Number(String(endTime).split(':')[1] || 0) > 0)));
+    startMinutes !== null &&
+    endMinutes !== null &&
+    endMinutes > startMinutes &&
+    endMinutes > nightStartMinutes;
 
   return { isWeekend, isNightOvertime };
+}
+
+function scheduleHasNightOvertime(startTime, endTime) {
+  return detectScheduleContext('', startTime, endTime).isNightOvertime;
 }
 
 export function createDefaultGymFeeConfig() {
@@ -298,6 +311,7 @@ export function createDefaultGymFeeConfig() {
     isWeekend: false,
     isHoliday: false,
     isNightOvertime: false,
+    nightOvertimePerDay: true,
     operators: {},
   };
 }
@@ -379,6 +393,7 @@ export function buildGymFeeDetailsPayload(breakdown) {
     packageWaived: Boolean(breakdown.packageWaived),
     standardTotal: breakdown.standardTotal,
     addonTotal: breakdown.addonTotal,
+    nightDays: breakdown.nightDays ?? 0,
     operatorsTotal: breakdown.operatorsTotal,
     durationMode: breakdown.durationMode,
     durationLabel: breakdown.durationLabel,
@@ -431,6 +446,12 @@ function shortScheduleDateLabel(value) {
 }
 
 export function computeGymnasiumFeeBreakdown(config, options = {}) {
+  const configHasNightPerDayFlag = Boolean(
+    config &&
+      typeof config === 'object' &&
+      Object.prototype.hasOwnProperty.call(config, 'nightOvertimePerDay')
+  );
+  const perDayNightBilling = configHasNightPerDayFlag ? Boolean(config.nightOvertimePerDay) : false;
   const safe = {
     ...createDefaultGymFeeConfig(),
     ...(config || {}),
@@ -439,6 +460,7 @@ export function computeGymnasiumFeeBreakdown(config, options = {}) {
       : createDefaultGymFeeConfig().standardFees,
     addons: Array.isArray(config?.addons) ? config.addons : [],
     operators: config?.operators && typeof config.operators === 'object' ? config.operators : {},
+    nightOvertimePerDay: perDayNightBilling,
   };
 
   const catalog = resolveGymFeeCatalog(options, safe);
@@ -574,6 +596,16 @@ export function computeGymnasiumFeeBreakdown(config, options = {}) {
 
   const packageAmount = packageWaived ? 0 : originalPackageAmount;
 
+  const nightDays = scheduleDays
+    ? scheduleDays.filter((day) => scheduleHasNightOvertime(day.startTime, day.endTime)).length
+    : scheduleHasNightOvertime(
+        options.startTime ?? safe.startTime ?? safe.start_time,
+        options.endTime ?? safe.endTime ?? safe.end_time
+      )
+      ? days
+      : 0;
+  const nightOvertimeEligible = nightDays > 0;
+
   const standardLines = catalog.standardFees
     .filter((f) => safe.standardFees.includes(f.id))
     .map((fee) => {
@@ -600,8 +632,20 @@ export function computeGymnasiumFeeBreakdown(config, options = {}) {
         operatorsTotal += person.dayRate;
       }
       if (sel.night) {
-        operatorItems.push({ label: `${person.label} (Night)`, amount: person.nightRate });
-        operatorsTotal += person.nightRate;
+        if (!perDayNightBilling) {
+          operatorItems.push({ label: `${person.label} (Night)`, amount: person.nightRate });
+          operatorsTotal += person.nightRate;
+        } else if (nightOvertimeEligible) {
+          const amount = roundMoney(person.nightRate * nightDays);
+          operatorItems.push({
+            label:
+              nightDays === 1
+                ? `${person.label} (Night)`
+                : `${person.label} (Night) × ${nightDays} days`,
+            amount,
+          });
+          operatorsTotal += amount;
+        }
       }
     });
   }
@@ -628,6 +672,8 @@ export function computeGymnasiumFeeBreakdown(config, options = {}) {
     days,
     standardTotal,
     addonTotal,
+    nightDays,
+    nightOvertimeEligible,
     operatorsEligible,
     operatorsTotal,
     totalFee,
