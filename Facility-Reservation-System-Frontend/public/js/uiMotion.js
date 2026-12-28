@@ -161,7 +161,7 @@
 
   /* Soft navigation: swap page content without a full reload.
      Falls back to a normal navigation if anything goes wrong. */
-  var SOFT_FILES = ['dashboard.html', 'reservations.html', 'facilities.html', 'facility-addons.html', 'users.html', 'payment-collection.html', 'history.html', 'archive.html', 'reports.html', 'profile.html'];
+  var SOFT_FILES = ['dashboard.html', 'reservations.html', 'facilities.html', 'facility-addons.html', 'users.html', 'payment-collection.html', 'history.html', 'archive.html', 'reports.html', 'profile.html', 'settings.html'];
   var SOFT_PAGE_MODULES = {
     'history.html': ['/js/history.js', 'initHistoryPage'],
     'archive.html': ['/js/archive.js', 'initArchivePage'],
@@ -200,7 +200,7 @@
        soft nav does not re-run classic <script> tags from the fetched
        page, so load it explicitly if the entry page did not have it. */
     if (!window.LguReceipt) {
-      await ensureScript('/js/receiptLetter.js?v=20261222-6', function () { return !!window.LguReceipt; });
+      await ensureScript('/js/receiptLetter.js?v=20261228-6', function () { return !!window.LguReceipt; });
     }
     var dash = await import('/js/dashboard.js');
     if (dash && typeof dash.initPage === 'function') await dash.initPage();

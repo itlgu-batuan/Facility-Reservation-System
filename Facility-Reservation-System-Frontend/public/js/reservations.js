@@ -12,7 +12,7 @@ import {
   formatPeso,
   isGymnasiumFacility,
   parseGymFeeDetails,
-} from './gymnasiumFees.js?v=20261222-6';
+} from './gymnasiumFees.js?v=20261228-6';
 import { escapeHtml, getStatusClass, formatDateOnly, showToast } from './utils.js';
 
 const API_BASE = window.API_BASE || window.location.origin;
@@ -322,7 +322,7 @@ function renderGymnasiumFeeSection() {
               ${operatorsDisabled ? 'disabled' : ''}
               class="gym-op-cb h-4 w-4 rounded border-slate-300 text-blue-600 focus:ring-blue-500"
             >
-            <span class="font-semibold text-slate-600">₱500</span>
+            <span class="font-semibold text-slate-600">${escapeHtml(formatPeso(person.dayRate))}</span>
           </label>
         </td>
         <td class="py-2 pl-2 text-center">
@@ -335,7 +335,7 @@ function renderGymnasiumFeeSection() {
               ${operatorsDisabled ? 'disabled' : ''}
               class="gym-op-cb h-4 w-4 rounded border-slate-300 text-blue-600 focus:ring-blue-500"
             >
-            <span class="font-semibold text-slate-600">₱500</span>
+            <span class="font-semibold text-slate-600">${escapeHtml(formatPeso(person.nightRate))}</span>
           </label>
         </td>
       </tr>
@@ -1045,9 +1045,10 @@ async function editReservation(id) {
 
   const savedGym = parseGymFeeDetails(reservation.gym_fee_details);
   if (savedGym) {
+    const { rateSnapshot: _storedRateSnapshot, ...savedGymConfig } = savedGym;
     reservationState.gymConfig = {
       ...createDefaultGymFeeConfig(),
-      ...savedGym,
+      ...savedGymConfig,
     };
     reservationState.manualContextOverrides = { weekend: true, night: true };
   } else {

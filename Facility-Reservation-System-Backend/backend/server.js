@@ -28,6 +28,7 @@ const addonRoutes = require('./src/routes/addon.routes');
 const paymentRoutes = require('./src/routes/payment.routes');
 const historyRoutes = require('./src/routes/history.routes');
 const dashboardRoutes = require('./src/routes/dashboard.routes');
+const settingsRoutes = require('./src/routes/settings.routes');
 
 app.use('/api/auth', authRoutes);
 app.use('/api/users', userRoutes);
@@ -37,6 +38,7 @@ app.use('/api/addons', addonRoutes);
 app.use('/api/payments', paymentRoutes);
 app.use('/api/history', historyRoutes);
 app.use('/api/dashboard', dashboardRoutes);
+app.use('/api/settings', settingsRoutes);
 
 // ===============================
 // TEST ROUTE
@@ -67,6 +69,16 @@ async function ensureReservationFreeColumns() {
   }
 }
 
+async function ensureAppSettingsTable() {
+  await db.query(`
+    CREATE TABLE IF NOT EXISTS app_settings (
+      setting_key VARCHAR(100) NOT NULL PRIMARY KEY,
+      setting_value LONGTEXT NOT NULL,
+      updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP
+    )
+  `);
+}
+
 async function autoCompleteReservations() {
   try {
 
@@ -94,6 +106,12 @@ const PORT = process.env.PORT || 3001;
     await ensureReservationFreeColumns();
   } catch (err) {
     console.error('Schema check failed:', err && err.message ? err.message : err);
+  }
+
+  try {
+    await ensureAppSettingsTable();
+  } catch (err) {
+    console.error('Settings table check failed:', err && err.message ? err.message : err);
   }
 
   autoCompleteReservations();

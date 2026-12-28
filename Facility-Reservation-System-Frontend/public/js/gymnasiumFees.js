@@ -1,69 +1,227 @@
-export const GYMNASIUM_STANDARD_FEES = [
-  { id: 'mayors_permit', label: "Mayor's Permit", amount: 200, perDay: true },
-  { id: 'police_cert', label: 'Police Certification', amount: 100 },
-  { id: 'garbage_deposit', label: 'Garbage Fee (Deposit)', amount: 1000 },
-];
+export const GYMNASIUM_DEFAULT_CATALOG = {
+  packages: [
+    {
+      id: 'pkg_1_1',
+      name: 'Package 1.1',
+      inclusions: 'Venue Only',
+      residentRate: 1000,
+      nonResidentRate: 1500,
+    },
+    {
+      id: 'pkg_1_2',
+      name: 'Package 1.2',
+      inclusions: 'Venue, Industrial Fan',
+      residentRate: 2000,
+      nonResidentRate: 2500,
+    },
+    {
+      id: 'pkg_1_3',
+      name: 'Package 1.3',
+      inclusions: 'Venue, Industrial Fan, Ordinary Lights',
+      residentRate: 3000,
+      nonResidentRate: 3500,
+    },
+    {
+      id: 'pkg_2',
+      name: 'Package 2',
+      inclusions: 'Venue, Chairs, Bleachers, Lighting System, Built-in Sound System',
+      residentRate: 4000,
+      nonResidentRate: 5000,
+    },
+    {
+      id: 'pkg_3',
+      name: 'Package 3',
+      inclusions: 'Package 2 FREE, Industrial Fan',
+      residentRate: 5000,
+      nonResidentRate: 6000,
+    },
+    {
+      id: 'pkg_4',
+      name: 'Package 4',
+      inclusions: 'Package 3 FREE, Built-in Stage LED Wall Screen',
+      residentRate: 15000,
+      nonResidentRate: 17000,
+    },
+  ],
+  standardFees: [
+    { id: 'mayors_permit', label: "Mayor's Permit", amount: 200, perDay: true },
+    { id: 'police_cert', label: 'Police Certification', amount: 100 },
+    { id: 'garbage_deposit', label: 'Garbage Fee (Deposit)', amount: 1000 },
+  ],
+  addons: [
+    {
+      id: 'scoreboard_timer',
+      label: 'Digital Shoot, Clock, Score Board and Timer',
+      amount: 200,
+    },
+  ],
+  personnel: [
+    { id: 'caretaker', label: 'Caretaker', dayRate: 500, nightRate: 500 },
+    { id: 'led_wall', label: 'LED Wall', dayRate: 500, nightRate: 500 },
+    { id: 'stage_lighting', label: 'Stage Lighting System', dayRate: 500, nightRate: 500 },
+    { id: 'sound_system', label: 'Sound System', dayRate: 500, nightRate: 500 },
+    { id: 'utility', label: 'Utility', dayRate: 500, nightRate: 500 },
+  ],
+};
 
-export const GYMNASIUM_PACKAGES = [
-  {
-    id: 'pkg_1_1',
-    name: 'Package 1.1',
-    inclusions: 'Venue Only',
-    residentRate: 1000,
-    nonResidentRate: 1500,
-  },
-  {
-    id: 'pkg_1_2',
-    name: 'Package 1.2',
-    inclusions: 'Venue, Industrial Fan',
-    residentRate: 2000,
-    nonResidentRate: 2500,
-  },
-  {
-    id: 'pkg_1_3',
-    name: 'Package 1.3',
-    inclusions: 'Venue, Industrial Fan, Ordinary Lights',
-    residentRate: 3000,
-    nonResidentRate: 3500,
-  },
-  {
-    id: 'pkg_2',
-    name: 'Package 2',
-    inclusions: 'Venue, Chairs, Bleachers, Lighting System, Built-in Sound System',
-    residentRate: 4000,
-    nonResidentRate: 5000,
-  },
-  {
-    id: 'pkg_3',
-    name: 'Package 3',
-    inclusions: 'Package 2 FREE, Industrial Fan',
-    residentRate: 5000,
-    nonResidentRate: 6000,
-  },
-  {
-    id: 'pkg_4',
-    name: 'Package 4',
-    inclusions: 'Package 3 FREE, Built-in Stage LED Wall Screen',
-    residentRate: 15000,
-    nonResidentRate: 17000,
-  },
-];
+function cloneCatalog(catalog) {
+  return JSON.parse(JSON.stringify(catalog));
+}
 
-export const GYMNASIUM_ADDONS = [
-  {
-    id: 'scoreboard_timer',
-    label: 'Digital Shoot, Clock, Score Board and Timer',
-    amount: 200,
-  },
-];
+// Live catalog: mutated in place by applyGymFeeCatalog() so every module that
+// imports these arrays sees updates made on the Settings page.
+export const GYMNASIUM_STANDARD_FEES = cloneCatalog(GYMNASIUM_DEFAULT_CATALOG.standardFees);
+export const GYMNASIUM_PACKAGES = cloneCatalog(GYMNASIUM_DEFAULT_CATALOG.packages);
+export const GYMNASIUM_ADDONS = cloneCatalog(GYMNASIUM_DEFAULT_CATALOG.addons);
+export const GYMNASIUM_PERSONNEL = cloneCatalog(GYMNASIUM_DEFAULT_CATALOG.personnel);
 
-export const GYMNASIUM_PERSONNEL = [
-  { id: 'caretaker', label: 'Caretaker', dayRate: 500, nightRate: 500 },
-  { id: 'led_wall', label: 'LED Wall', dayRate: 500, nightRate: 500 },
-  { id: 'stage_lighting', label: 'Stage Lighting System', dayRate: 500, nightRate: 500 },
-  { id: 'sound_system', label: 'Sound System', dayRate: 500, nightRate: 500 },
-  { id: 'utility', label: 'Utility', dayRate: 500, nightRate: 500 },
-];
+function toMoney(value, fallback) {
+  const amount = Number(value);
+  if (!Number.isFinite(amount) || amount < 0) return fallback;
+  return Math.round(amount * 100) / 100;
+}
+
+function toText(value, fallback, maxLength) {
+  const text = String(value ?? '').trim();
+  return text ? text.slice(0, maxLength) : fallback;
+}
+
+function findCatalogItem(list, id) {
+  return Array.isArray(list)
+    ? list.find((item) => item && String(item.id) === id)
+    : null;
+}
+
+export function normalizeGymFeeCatalog(raw) {
+  const source = raw && typeof raw === 'object' ? raw : {};
+  const defaults = GYMNASIUM_DEFAULT_CATALOG;
+
+  return {
+    packages: defaults.packages.map((def) => {
+      const item = findCatalogItem(source.packages, def.id) || {};
+      return {
+        id: def.id,
+        name: toText(item.name, def.name, 120),
+        inclusions: toText(item.inclusions, def.inclusions, 500),
+        residentRate: toMoney(item.residentRate, def.residentRate),
+        nonResidentRate: toMoney(item.nonResidentRate, def.nonResidentRate),
+      };
+    }),
+    standardFees: defaults.standardFees.map((def) => {
+      const item = findCatalogItem(source.standardFees, def.id) || {};
+      return {
+        id: def.id,
+        label: toText(item.label, def.label, 150),
+        amount: toMoney(item.amount, def.amount),
+        perDay: Boolean(def.perDay),
+      };
+    }),
+    addons: defaults.addons.map((def) => {
+      const item = findCatalogItem(source.addons, def.id) || {};
+      return {
+        id: def.id,
+        label: toText(item.label, def.label, 200),
+        amount: toMoney(item.amount, def.amount),
+      };
+    }),
+    personnel: defaults.personnel.map((def) => {
+      const item = findCatalogItem(source.personnel, def.id) || {};
+      return {
+        id: def.id,
+        label: toText(item.label, def.label, 120),
+        dayRate: toMoney(item.dayRate, def.dayRate),
+        nightRate: toMoney(item.nightRate, def.nightRate),
+      };
+    }),
+  };
+}
+
+function replaceItems(target, items) {
+  target.splice(0, target.length, ...items.map((item) => ({ ...item })));
+}
+
+export function applyGymFeeCatalog(raw) {
+  const catalog = normalizeGymFeeCatalog(raw);
+  replaceItems(GYMNASIUM_PACKAGES, catalog.packages);
+  replaceItems(GYMNASIUM_STANDARD_FEES, catalog.standardFees);
+  replaceItems(GYMNASIUM_ADDONS, catalog.addons);
+  replaceItems(GYMNASIUM_PERSONNEL, catalog.personnel);
+  return catalog;
+}
+
+export function getGymFeeCatalog() {
+  return cloneCatalog({
+    packages: GYMNASIUM_PACKAGES,
+    standardFees: GYMNASIUM_STANDARD_FEES,
+    addons: GYMNASIUM_ADDONS,
+    personnel: GYMNASIUM_PERSONNEL,
+  });
+}
+
+export function getDefaultGymFeeCatalog() {
+  return normalizeGymFeeCatalog(GYMNASIUM_DEFAULT_CATALOG);
+}
+
+let catalogLoaded = false;
+let catalogPromise = null;
+let catalogUpdatedAt = null;
+
+function settingsApiBase() {
+  if (typeof window === 'undefined') return '';
+  return window.API_BASE || window.location.origin;
+}
+
+export function getGymFeeSettingsUpdatedAt() {
+  return catalogUpdatedAt;
+}
+
+export async function loadGymFeeCatalog({ force = false } = {}) {
+  if (catalogLoaded && !force) return getGymFeeCatalog();
+  if (catalogPromise && !force) return catalogPromise;
+
+  catalogPromise = (async () => {
+    try {
+      const response = await fetch(`${settingsApiBase()}/api/settings/gym-fees`, {
+        headers: { Accept: 'application/json' },
+      });
+      if (response.ok) {
+        const data = await response.json();
+        applyGymFeeCatalog(data?.catalog || data);
+        catalogUpdatedAt = data?.updatedAt || null;
+      }
+    } catch (err) {
+      console.warn('Unable to load price settings; using default prices.', err);
+    } finally {
+      catalogLoaded = true;
+      catalogPromise = null;
+    }
+    return getGymFeeCatalog();
+  })();
+
+  return catalogPromise;
+}
+
+export async function saveGymFeeCatalog(catalog) {
+  const role = typeof localStorage !== 'undefined' ? String(localStorage.getItem('role') || '') : '';
+  const response = await fetch(`${settingsApiBase()}/api/settings/gym-fees`, {
+    method: 'PUT',
+    headers: {
+      'Content-Type': 'application/json',
+      'X-User-Role': role,
+    },
+    body: JSON.stringify({ catalog }),
+  });
+  const data = await response.json().catch(() => ({}));
+
+  if (!response.ok || !data.success) {
+    throw new Error(data.message || `Unable to save price settings (${response.status}).`);
+  }
+
+  const saved = applyGymFeeCatalog(data.catalog || catalog);
+  catalogLoaded = true;
+  catalogUpdatedAt = new Date().toISOString();
+  return saved;
+}
 
 export function isGymnasiumFacility(facilityName) {
   return /gymnasium/i.test(String(facilityName || ''));
@@ -154,8 +312,24 @@ export function buildGymFeeDetailsPayload(breakdown) {
     addonTotal: breakdown.addonTotal,
     operatorsTotal: breakdown.operatorsTotal,
     lineItems: breakdown.lineItems,
+    rateSnapshot: breakdown.rateSnapshot,
     totalFee: breakdown.totalFee,
   };
+}
+
+function resolveGymFeeCatalog(options, safe) {
+  if (options.catalog && typeof options.catalog === 'object') {
+    return normalizeGymFeeCatalog(options.catalog);
+  }
+  if (safe.rateSnapshot && typeof safe.rateSnapshot === 'object') {
+    return normalizeGymFeeCatalog(safe.rateSnapshot);
+  }
+  return normalizeGymFeeCatalog({
+    packages: GYMNASIUM_PACKAGES,
+    standardFees: GYMNASIUM_STANDARD_FEES,
+    addons: GYMNASIUM_ADDONS,
+    personnel: GYMNASIUM_PERSONNEL,
+  });
 }
 
 export function computeGymnasiumFeeBreakdown(config, options = {}) {
@@ -184,13 +358,14 @@ export function computeGymnasiumFeeBreakdown(config, options = {}) {
     }
   }
 
+  const catalog = resolveGymFeeCatalog(options, safe);
   const residency = safe.residency === 'non_resident' ? 'non_resident' : 'resident';
-  const pkg = GYMNASIUM_PACKAGES.find((p) => p.id === safe.packageId) || GYMNASIUM_PACKAGES[0];
+  const pkg = catalog.packages.find((p) => p.id === safe.packageId) || catalog.packages[0];
   const originalPackageAmount = residency === 'non_resident' ? pkg.nonResidentRate : pkg.residentRate;
   const packageWaived = Boolean(options.waivePackage ?? safe.packageWaived ?? safe.isFreePackage ?? safe.is_free);
   const packageAmount = packageWaived ? 0 : originalPackageAmount;
 
-  const standardLines = GYMNASIUM_STANDARD_FEES
+  const standardLines = catalog.standardFees
     .filter((f) => safe.standardFees.includes(f.id))
     .map((fee) => {
       const quantity = fee.perDay ? days : 1;
@@ -201,7 +376,7 @@ export function computeGymnasiumFeeBreakdown(config, options = {}) {
     });
   const standardTotal = standardLines.reduce((sum, item) => sum + item.amount, 0);
 
-  const addonItems = GYMNASIUM_ADDONS.filter((a) => safe.addons.includes(a.id));
+  const addonItems = catalog.addons.filter((a) => safe.addons.includes(a.id));
   const addonTotal = addonItems.reduce((sum, a) => sum + a.amount, 0);
 
   const operatorsEligible = Boolean(safe.isWeekend || safe.isHoliday || safe.isNightOvertime);
@@ -209,7 +384,7 @@ export function computeGymnasiumFeeBreakdown(config, options = {}) {
   let operatorsTotal = 0;
 
   if (operatorsEligible) {
-    GYMNASIUM_PERSONNEL.forEach((person) => {
+    catalog.personnel.forEach((person) => {
       const sel = safe.operators[person.id] || {};
       if (sel.day) {
         operatorItems.push({ label: `${person.label} (Day)`, amount: person.dayRate });
@@ -250,5 +425,6 @@ export function computeGymnasiumFeeBreakdown(config, options = {}) {
     operatorsTotal,
     totalFee,
     lineItems,
+    rateSnapshot: cloneCatalog(catalog),
   };
 }

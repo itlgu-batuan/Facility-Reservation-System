@@ -1,12 +1,14 @@
 import { renderOverviewCharts } from './charts.js';
 import { initFacilityAddonsPage } from './facilityAddons.js';
 import { initFacilitiesPage } from './facilities.js';
-import { initGymnasiumHistoryPage } from './gymnasiumHistory.js?v=20261222-6';
-import { initGymnasiumSchedulePage } from './gymnasiumSchedule.js?v=20261222-1';
-import { initGymnasiumUsersPage } from './gymnasiumUsers.js?v=20261222-3';
-import { initPaymentCollectionPage } from './paymentCollection.js?v=20261222-6';
-import { initReservationsPage } from './reservations.js?v=20261222-6';
-import { initUsersPage } from './users.js?v=20261222-1';
+import { loadGymFeeCatalog } from './gymnasiumFees.js?v=20261228-6';
+import { initGymnasiumHistoryPage } from './gymnasiumHistory.js?v=20261228-6';
+import { initGymnasiumSchedulePage } from './gymnasiumSchedule.js?v=20261228-1';
+import { initGymnasiumUsersPage } from './gymnasiumUsers.js?v=20261228-3';
+import { initPaymentCollectionPage } from './paymentCollection.js?v=20261228-6';
+import { initReservationsPage } from './reservations.js?v=20261228-6';
+import { initSettingsPage } from './settings.js?v=20261228-6';
+import { initUsersPage } from './users.js?v=20261228-1';
 import { loadDashboardStats } from './dashboardStats.js';
 import { formatDate, escapeHtml, getStatusClass, showToast } from './utils.js';
 
@@ -188,6 +190,38 @@ export function setActiveNav() {
   });
 }
 
+function ensureSettingsNav() {
+  const role = String(localStorage.getItem('role') || '').trim().toLowerCase();
+  if (role !== 'super admin') return;
+  if (document.getElementById('settingsMenu')) return;
+
+  const navList = document.querySelector('#sidebar nav .space-y-1\\.5');
+  if (!navList) return;
+
+  const link = document.createElement('a');
+  link.id = 'settingsMenu';
+  link.href = 'settings.html';
+  link.dataset.navLink = 'settings';
+  link.className =
+    'nav-button flex w-full items-center gap-3 rounded-xl border border-transparent px-3.5 py-2.5 text-left text-sm font-semibold';
+  link.innerHTML = `
+    <span class="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-slate-100 text-slate-600">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" class="h-4 w-4">
+        <circle cx="12" cy="12" r="3"></circle>
+        <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09a1.65 1.65 0 0 0-1-1.51 1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09a1.65 1.65 0 0 0 1.51-1 1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33h.09a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51h.09a1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82v.09a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"></path>
+      </svg>
+    </span>
+    <span>Settings</span>
+  `;
+
+  const reportsLink = document.getElementById('reportsMenu');
+  if (reportsLink && reportsLink.parentElement === navList) {
+    reportsLink.insertAdjacentElement('afterend', link);
+  } else {
+    navList.appendChild(link);
+  }
+}
+
 export function initSidebarControls() {
   const sidebarToggle = document.getElementById('sidebarToggle');
   const sidebarBackdrop = document.getElementById('sidebarBackdrop');
@@ -319,16 +353,16 @@ export async function initPage() {
   // Sidebar access by role — Admin is LIMITED, Super Admin is full:
   //   super admin:         Overview, Reservations, Facilities, Facility
   //                        Add-ons, Users, Payment Collection, History,
-  //                        Archive, Reports (all 9)
+  //                        Archive, Reports, Settings (all 10)
   //   admin:               Overview, Reservations, Facilities, History,
   //                        Archive, Reports (6) — NO Facility Add-ons,
-  //                        Users, or Payment Collection
+  //                        Users, Payment Collection, or Settings
   //   collecting officer:  Overview, Payment Collection, History, Archive
   // Unknown/no role keeps the default markup (login gate handles entry).
   const hiddenMenusByRole = {
-    'admin': ['usersMenu', 'facilityAddonsMenu', 'paymentMenu'],
-    'collecting officer': ['usersMenu', 'facilityAddonsMenu', 'reservationsMenu', 'facilitiesMenu', 'reportsMenu'],
-    'gymnasium user': ['reservationsMenu', 'facilitiesMenu', 'facilityAddonsMenu', 'usersMenu', 'paymentMenu', 'archiveMenu', 'reportsMenu'],
+    'admin': ['usersMenu', 'facilityAddonsMenu', 'paymentMenu', 'settingsMenu'],
+    'collecting officer': ['usersMenu', 'facilityAddonsMenu', 'reservationsMenu', 'facilitiesMenu', 'reportsMenu', 'settingsMenu'],
+    'gymnasium user': ['reservationsMenu', 'facilitiesMenu', 'facilityAddonsMenu', 'usersMenu', 'paymentMenu', 'archiveMenu', 'reportsMenu', 'settingsMenu'],
   };
   (hiddenMenusByRole[role] || []).forEach((id) => document.getElementById(id)?.remove());
 
@@ -339,6 +373,7 @@ export async function initPage() {
     // page: roles allowed to open it
     'users': ['super admin'],
     'facility-addons': ['super admin'],
+    'settings': ['super admin'],
     'payment-collection': ['super admin', 'collecting officer'],
     'reservations': ['super admin', 'admin'],
     'facilities': ['super admin', 'admin'],
@@ -355,6 +390,8 @@ export async function initPage() {
     window.location.href = role === 'collecting officer' ? 'payment-collection.html' : 'dashboard.html';
     return;
   }
+
+  ensureSettingsNav();
 
   if (role === 'collecting officer') {
 
@@ -424,6 +461,8 @@ export async function initPage() {
   initSidebarControls();
   initSettingsAction();
 
+  await loadGymFeeCatalog({ force: document.body.dataset.page === 'settings' });
+
   initReservationsPage();
   initFacilitiesPage();
   initFacilityAddonsPage();
@@ -431,6 +470,7 @@ export async function initPage() {
   initGymnasiumHistoryPage();
   initGymnasiumUsersPage();
   initPaymentCollectionPage();
+  initSettingsPage();
   initUsersPage();
 
   initPendingClick();

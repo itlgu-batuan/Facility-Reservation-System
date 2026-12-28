@@ -89,6 +89,17 @@ CREATE TABLE IF NOT EXISTS payments (
     -- NOTE: no FK on res_id, matching the original database exactly.
 );
 
+-- ------------------------------------------------------------
+-- app_settings  (settings.routes.js)
+-- Key/value store for Super Admin price settings (gym_fee_catalog JSON).
+-- ------------------------------------------------------------
+CREATE TABLE IF NOT EXISTS app_settings (
+    setting_key   VARCHAR(100) NOT NULL PRIMARY KEY,
+    setting_value LONGTEXT     NOT NULL,
+    updated_at    TIMESTAMP    DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP
+);
+
+-- ------------------------------------------------------------
 -- Seed users: actual accounts copied from the original device database.
 -- Owner: export users table as INSERTs on the original device and paste between the markers below.
 -- Sidebar by role: super admin.full; admin limited; collecting officer restricted.

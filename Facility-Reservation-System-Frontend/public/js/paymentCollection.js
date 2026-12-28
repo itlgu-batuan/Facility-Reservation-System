@@ -1,6 +1,6 @@
 import { buildAddonChecklistHtml, collectSelectedAddonIds, fetchAddonCatalog, getAddonSelectionKey, loadAddonSelection, saveAddonSelection } from './addonUtils.js';
 import { closeModal, escapeHtml, openModal } from './utils.js';
-import { parseGymFeeDetails, computeGymnasiumFeeBreakdown, countReservationDays, buildGymFeeDetailsPayload } from './gymnasiumFees.js?v=20261222-6';
+import { parseGymFeeDetails, computeGymnasiumFeeBreakdown, countReservationDays, buildGymFeeDetailsPayload } from './gymnasiumFees.js?v=20261228-6';
 
 const API_BASES = [window.API_BASE || window.location.origin];
 const PAYMENT_STORAGE_KEY = 'paymentCollectionRecords';
@@ -190,6 +190,51 @@ function refreshPaymentTotals() {
   setInputValue('paymentAmountPaid', totalDue.toFixed(2));
 }
 
+function buildStoredGymnasiumBreakdown(gymDetails, days, packageWaived) {
+  const lineItems = Array.isArray(gymDetails.lineItems)
+    ? gymDetails.lineItems.map((item) => ({
+        label: String(item?.label ?? ''),
+        amount: Number(item?.amount) || 0,
+      }))
+    : [];
+  const packageAmount = Number(gymDetails.packageAmount) || 0;
+  const waivedPackageAmount = Number(gymDetails.waivedPackageAmount) || 0;
+  const standardTotal = Number(gymDetails.standardTotal) || 0;
+  const addonTotal = Number(gymDetails.addonTotal) || 0;
+  const operatorsTotal = Number(gymDetails.operatorsTotal) || 0;
+  const storedTotal = Number(gymDetails.totalFee);
+  const fallbackTotal =
+    (packageWaived ? 0 : packageAmount) + standardTotal + addonTotal + operatorsTotal;
+  const totalFee =
+    Number.isFinite(storedTotal) && storedTotal > 0
+      ? storedTotal
+      : lineItems.reduce((sum, item) => sum + item.amount, 0) || fallbackTotal;
+
+  return {
+    config: { ...gymDetails, days, packageWaived },
+    package: {
+      id: gymDetails.packageId || '',
+      name: gymDetails.packageName || 'Gymnasium Package',
+    },
+    residencyLabel:
+      gymDetails.residencyLabel ||
+      (gymDetails.residency === 'non_resident' ? 'Non Resident' : 'Resident'),
+    packageAmount: packageWaived ? 0 : packageAmount,
+    waivedPackageAmount: packageWaived ? waivedPackageAmount || packageAmount : 0,
+    packageWaived,
+    days,
+    standardTotal,
+    addonTotal,
+    operatorsEligible: Boolean(
+      gymDetails.isWeekend || gymDetails.isHoliday || gymDetails.isNightOvertime
+    ),
+    operatorsTotal,
+    totalFee,
+    lineItems,
+    rateSnapshot: null,
+  };
+}
+
 function getGymnasiumBreakdown(reservation) {
   const gymDetails = parseGymFeeDetails(reservation?.gym_fee_details);
   if (!gymDetails) return null;
@@ -197,10 +242,24 @@ function getGymnasiumBreakdown(reservation) {
     reservation?.date_of_use ?? reservation?.reservation_date,
     reservation?.end_date_of_use ?? reservation?.date_of_use ?? reservation?.reservation_date
   );
-  return computeGymnasiumFeeBreakdown(gymDetails, {
-    days,
-    waivePackage: isReservationFree(reservation) || Boolean(gymDetails.packageWaived),
-  });
+  const isFree = isReservationFree(reservation);
+  const packageWaived = isFree || Boolean(gymDetails.packageWaived);
+  const hasRateSnapshot = Boolean(
+    gymDetails.rateSnapshot && typeof gymDetails.rateSnapshot === 'object'
+  );
+
+  if (!hasRateSnapshot) {
+    // Legacy reservations saved before rate snapshots existed keep the amounts
+    // that were quoted to them; later price changes only apply to new bookings.
+    const hasWaivedDetails =
+      Boolean(gymDetails.packageWaived) || Number(gymDetails.waivedPackageAmount) > 0;
+    if (isFree && !hasWaivedDetails) {
+      return computeGymnasiumFeeBreakdown(gymDetails, { days, waivePackage: true });
+    }
+    return buildStoredGymnasiumBreakdown(gymDetails, days, packageWaived);
+  }
+
+  return computeGymnasiumFeeBreakdown(gymDetails, { days, waivePackage: packageWaived });
 }
 
 function getFacilityFee(reservation) {
