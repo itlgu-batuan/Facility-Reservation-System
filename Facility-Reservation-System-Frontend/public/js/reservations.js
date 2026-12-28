@@ -5,7 +5,6 @@ import {
   GYMNASIUM_PERSONNEL,
   GYMNASIUM_STANDARD_FEES,
   buildGymFeeDetailsPayload,
-  calculateBillableHours,
   computeGymnasiumFeeBreakdown,
   countReservationDays,
   createDefaultGymFeeConfig,
@@ -13,10 +12,28 @@ import {
   formatPeso,
   isGymnasiumFacility,
   parseGymFeeDetails,
-} from './gymnasiumFees.js?v=20261228-8';
+} from './gymnasiumFees.js?v=20261228-9';
+import {
+  buildDateRangeList,
+  formatScheduleDate,
+  formatScheduleRangeLabel,
+  formatShortScheduleDate,
+  getDayWindowForDate,
+  getDurationModeLabel,
+  getReservationDaySchedules,
+  getReservationScheduleDays,
+  hasVaryingDayTimes,
+  isDurationMode,
+  normalizeScheduleTime,
+} from './daySchedules.js?v=20261228-9';
 import { escapeHtml, getStatusClass, formatDateOnly, showToast } from './utils.js';
 
 const API_BASE = window.API_BASE || window.location.origin;
+const DURATION_MODE_OPTIONS = [
+  { value: 'whole_day', label: 'Whole Day' },
+  { value: 'half_day', label: 'Half Day' },
+  { value: 'by_hour', label: 'By Hour' },
+];
 
 async function fetchReservations() {
   const res = await fetch(`${API_BASE}/api/reservations`);
@@ -32,6 +49,7 @@ const reservationState = {
   search: '',
   status: 'all',
   dateBookings: [],
+  daySchedules: [],
   gymConfig: createDefaultGymFeeConfig(),
   manualContextOverrides: {
     weekend: false,
@@ -205,9 +223,177 @@ function getSelectedReservationDays() {
   return countReservationDays(startDate, endDate);
 }
 
+function getSelectedDateRange() {
+  const startDate = document.getElementById('newResDate')?.value || '';
+  const endDateValue = document.getElementById('newResEndDate')?.value || '';
+  return { startDate, endDate: endDateValue || startDate };
+}
+
+function getActiveDaySchedules() {
+  const { startDate, endDate } = getSelectedDateRange();
+  const dates = buildDateRangeList(startDate, endDate);
+  const byDate = new Map((reservationState.daySchedules || []).map((day) => [day.date, day]));
+
+  return dates
+    .map((date) => byDate.get(date))
+    .filter(Boolean)
+    .map((day) => ({
+      date: day.date,
+      startTime: normalizeScheduleTime(day.startTime),
+      endTime: normalizeScheduleTime(day.endTime),
+      durationMode: isDurationMode(day.durationMode) ? day.durationMode : 'whole_day',
+    }));
+}
+
+function syncDaySchedulesFromInputs({ resetTimes = false } = {}) {
+  const { startDate, endDate } = getSelectedDateRange();
+  const dates = buildDateRangeList(startDate, endDate);
+  const startTemplate = normalizeScheduleTime(document.getElementById('newResStart')?.value);
+  const endTemplate = normalizeScheduleTime(document.getElementById('newResEnd')?.value);
+  const defaultMode = isDurationMode(reservationState.gymConfig.durationMode)
+    ? reservationState.gymConfig.durationMode
+    : 'whole_day';
+  const existingByDate = new Map((reservationState.daySchedules || []).map((day) => [day.date, day]));
+
+  reservationState.daySchedules = dates.map((date) => {
+    const previous = existingByDate.get(date);
+    return {
+      date,
+      startTime:
+        resetTimes || !previous
+          ? startTemplate
+          : normalizeScheduleTime(previous.startTime),
+      endTime:
+        resetTimes || !previous ? endTemplate : normalizeScheduleTime(previous.endTime),
+      durationMode:
+        previous && isDurationMode(previous.durationMode)
+          ? previous.durationMode
+          : defaultMode,
+    };
+  });
+}
+
+function buildDaySchedulesPayload(days) {
+  const facility = document.getElementById('newResFacility')?.value || '';
+  const isGym = isGymnasiumFacility(facility);
+
+  return days.map((day) =>
+    isGym
+      ? {
+          date: day.date,
+          startTime: day.startTime,
+          endTime: day.endTime,
+          durationMode: isDurationMode(day.durationMode) ? day.durationMode : 'whole_day',
+        }
+      : {
+          date: day.date,
+          startTime: day.startTime,
+          endTime: day.endTime,
+        }
+  );
+}
+
+function updateDailyFeeLabels(breakdown) {
+  const feeNodes = document.querySelectorAll('#dailyScheduleSection [data-day-fee]');
+  if (!feeNodes.length) return;
+  const computed = Array.isArray(breakdown?.daySchedules) ? breakdown.daySchedules : [];
+
+  feeNodes.forEach((node) => {
+    const index = Number(node.dataset.dayFee);
+    const day = computed[index];
+    if (!day) {
+      node.textContent = '—';
+      node.className = 'mt-1 text-[11px] font-bold text-slate-400';
+      return;
+    }
+    const free = Boolean(breakdown.packageWaived);
+    node.textContent = free ? 'Day fee: FREE' : `Day fee: ${formatPeso(day.amount)}`;
+    node.className = `mt-1 text-[11px] font-bold ${free ? 'text-emerald-700' : 'text-blue-700'}`;
+  });
+}
+
+function renderDailyScheduleSection() {
+  const section = document.getElementById('dailyScheduleSection');
+  if (!section) return;
+
+  syncDaySchedulesFromInputs();
+
+  const facility = document.getElementById('newResFacility')?.value || '';
+  const isGym = isGymnasiumFacility(facility);
+  const canPickDuration = isGym && isSuperAdmin();
+  const { startDate } = getSelectedDateRange();
+  const rows = reservationState.daySchedules;
+
+  if (!startDate || rows.length === 0) {
+    section.classList.add('hidden');
+    section.innerHTML = '';
+    return;
+  }
+
+  const dateCols = canPickDuration ? 'sm:col-span-4' : isGym ? 'sm:col-span-6' : 'sm:col-span-4';
+  const timeCols = canPickDuration ? 'sm:col-span-3' : isGym ? 'sm:col-span-3' : 'sm:col-span-4';
+  const billingHint = isGym
+    ? canPickDuration
+      ? ' Each gymnasium row can use its own Duration & Billing Option.'
+      : ' Gymnasium package fees use the default billing option.'
+    : '';
+
+  const rowsHtml = rows
+    .map((day, index) => {
+      const feeHtml = isGym
+        ? `<p class="mt-1 text-[11px] font-bold text-slate-500" data-day-fee="${index}">—</p>`
+        : '';
+      const durationHtml = canPickDuration
+        ? `
+          <div class="sm:col-span-2">
+            <label class="mb-1 block text-[10px] font-bold uppercase tracking-wide text-slate-400" for="dayDuration${index}">Billing</label>
+            <select id="dayDuration${index}" data-day-duration="${index}" class="w-full rounded-lg border border-slate-200 bg-white px-2.5 py-2 text-xs outline-none transition focus:border-blue-500 focus:ring-2 focus:ring-blue-100">
+              ${DURATION_MODE_OPTIONS.map(
+                (option) =>
+                  `<option value="${option.value}" ${option.value === day.durationMode ? 'selected' : ''}>${option.label}</option>`
+              ).join('')}
+            </select>
+          </div>`
+        : '';
+
+      return `
+        <div class="grid grid-cols-1 gap-2 rounded-xl border border-slate-200 bg-white p-3 sm:grid-cols-12 sm:items-end" data-day-row="${index}">
+          <div class="${dateCols}">
+            <p class="text-[10px] font-bold uppercase tracking-wide text-slate-400">Day ${index + 1}</p>
+            <p class="mt-0.5 text-xs font-bold text-slate-800">${escapeHtml(formatScheduleDate(day.date))}</p>
+            ${feeHtml}
+          </div>
+          <div class="${timeCols}">
+            <label class="mb-1 block text-[10px] font-bold uppercase tracking-wide text-slate-400" for="dayStart${index}">Start</label>
+            <input id="dayStart${index}" type="time" data-day-start="${index}" value="${escapeHtml(day.startTime)}" class="w-full rounded-lg border border-slate-200 bg-white px-2.5 py-2 text-xs outline-none transition focus:border-blue-500 focus:ring-2 focus:ring-blue-100">
+          </div>
+          <div class="${timeCols}">
+            <label class="mb-1 block text-[10px] font-bold uppercase tracking-wide text-slate-400" for="dayEnd${index}">End</label>
+            <input id="dayEnd${index}" type="time" data-day-end="${index}" value="${escapeHtml(day.endTime)}" class="w-full rounded-lg border border-slate-200 bg-white px-2.5 py-2 text-xs outline-none transition focus:border-blue-500 focus:ring-2 focus:ring-blue-100">
+          </div>
+          ${durationHtml}
+        </div>`;
+    })
+    .join('');
+
+  section.classList.remove('hidden');
+  section.innerHTML = `
+    <div class="flex flex-wrap items-center justify-between gap-2">
+      <div>
+        <p class="text-xs font-extrabold uppercase tracking-[0.16em] text-slate-500">Daily Schedule &amp; Billing</p>
+        <p class="mt-0.5 text-[11px] text-slate-500">Set the start and end time for every reservation day. Changing Start Time or End Time above applies to all days; edit individual days below to customize.${billingHint}</p>
+      </div>
+      <span class="rounded-full bg-slate-100 px-2.5 py-1 text-[11px] font-bold text-slate-600">${rows.length} ${rows.length === 1 ? 'day' : 'days'}</span>
+    </div>
+    <div class="mt-3 space-y-2">${rowsHtml}</div>
+  `;
+}
+
 function renderGymnasiumFeeSection() {
   const container = document.getElementById('gymnasiumFeeSection');
   if (!container) return;
+
+  syncDaySchedulesFromInputs();
 
   const facility = document.getElementById('newResFacility')?.value || '';
   const isGym = isGymnasiumFacility(facility);
@@ -223,11 +409,13 @@ function renderGymnasiumFeeSection() {
   const days = getSelectedReservationDays();
   const startTime = document.getElementById('newResStart')?.value || '';
   const endTime = document.getElementById('newResEnd')?.value || '';
+  const daySchedules = getActiveDaySchedules();
   const breakdown = computeGymnasiumFeeBreakdown(reservationState.gymConfig, {
     days,
     waivePackage: packageFree,
     startTime,
     endTime,
+    daySchedules: daySchedules.length ? daySchedules : undefined,
   });
   const cfg = breakdown.config;
 
@@ -242,6 +430,7 @@ function renderGymnasiumFeeSection() {
         <span class="text-sm font-extrabold text-slate-800">${escapeHtml(formatPeso(breakdown.totalFee))}</span>
       </div>
     `;
+    updateDailyFeeLabels(breakdown);
     return;
   }
 
@@ -276,68 +465,6 @@ function renderGymnasiumFeeSection() {
       </label>
     `;
   }).join('');
-
-  const selectedPkg = GYMNASIUM_PACKAGES.find((p) => p.id === cfg.packageId) || GYMNASIUM_PACKAGES[0];
-  const selectedPackageRate = !selectedPkg
-    ? 0
-    : cfg.residency === 'non_resident'
-      ? selectedPkg.nonResidentRate
-      : selectedPkg.residentRate;
-  const hourlyPreviewHours = calculateBillableHours(startTime, endTime);
-  const hourlyPreviewRate = selectedPackageRate / 8;
-  const durationOptions = [
-    {
-      value: 'whole_day',
-      label: 'Whole Day',
-      dailyRate: selectedPackageRate,
-      hint: 'Up to 8 hours per day · package rate',
-    },
-    {
-      value: 'half_day',
-      label: 'Half Day',
-      dailyRate: selectedPackageRate / 2,
-      hint: 'Up to 4 hours per day · ½ of package rate',
-    },
-    {
-      value: 'by_hour',
-      label: 'By Hour',
-      dailyRate: hourlyPreviewRate * hourlyPreviewHours,
-      hint: `${escapeHtml(formatPeso(hourlyPreviewRate))}/hr (package rate ÷ 8 hrs) × ${hourlyPreviewHours} ${hourlyPreviewHours === 1 ? 'hour' : 'hours'} per day`,
-    },
-  ];
-
-  const durationHtml = durationOptions
-    .map((option) => {
-      const selected = cfg.durationMode === option.value;
-      const dailyText = packageFree ? 'FREE' : formatPeso(option.dailyRate);
-      const multiDayNote = days > 1 && !packageFree
-        ? `<p class="mt-0.5 text-[10px] font-semibold text-slate-500">× ${days} days = ${escapeHtml(formatPeso(option.dailyRate * days))}</p>`
-        : '';
-      return `
-        <label class="flex cursor-pointer items-start gap-2 rounded-xl border px-3 py-2 transition ${
-          selected
-            ? 'border-blue-500 bg-blue-50/70 ring-2 ring-blue-100'
-            : 'border-slate-200 bg-white hover:border-slate-300'
-        }">
-          <input
-            type="radio"
-            name="gymDuration"
-            value="${option.value}"
-            ${selected ? 'checked' : ''}
-            class="gym-duration-radio mt-0.5 h-4 w-4 text-blue-600 focus:ring-blue-500"
-          >
-          <div class="min-w-0 flex-1">
-            <div class="flex items-center justify-between gap-2">
-              <span class="text-xs font-extrabold text-slate-900">${option.label}</span>
-              <span class="text-xs font-bold ${packageFree ? 'text-emerald-700' : 'text-blue-700'}">${escapeHtml(dailyText)}${packageFree ? '' : '<span class="text-[10px] font-semibold text-slate-500">/day</span>'}</span>
-            </div>
-            <p class="mt-0.5 text-[10px] leading-snug font-medium text-slate-500">${option.hint}</p>
-            ${multiDayNote}
-          </div>
-        </label>
-      `;
-    })
-    .join('');
 
   const standardFeesHtml = GYMNASIUM_STANDARD_FEES.map((fee) => {
     const checked = cfg.standardFees.includes(fee.id);
@@ -417,7 +544,7 @@ function renderGymnasiumFeeSection() {
       <div class="flex flex-wrap items-center justify-between gap-2 border-b border-slate-200 pb-3">
         <div>
           <p class="text-xs font-extrabold uppercase tracking-[0.16em] text-blue-700">Gymnasium Rental Fee Schedule</p>
-          <p class="text-[11px] text-slate-500">Select residency, rental package, permits, add-ons, and operator shifts.</p>
+          <p class="text-[11px] text-slate-500">Set each day's billing option in Daily Schedule, then select residency, rental package, permits, add-ons, and operator shifts.</p>
         </div>
         <div class="rounded-xl bg-blue-600 px-3 py-1.5 text-right text-white shadow-sm">
           <p class="text-[10px] font-semibold uppercase tracking-wider text-blue-100">${packageFree ? 'Total Due (Package Free)' : 'Total Fee'}</p>
@@ -456,12 +583,8 @@ function renderGymnasiumFeeSection() {
         <div class="grid grid-cols-1 gap-2 sm:grid-cols-2">${packagesHtml}</div>
       </div>
 
-      <!-- Duration & Billing Option -->
-      <div>
-        <p class="mb-1.5 text-[11px] font-bold uppercase tracking-wide text-slate-500">Duration &amp; Billing Option</p>
-        <div class="grid grid-cols-1 gap-2 sm:grid-cols-3">${durationHtml}</div>
-        <p class="mt-1.5 text-[10px] font-medium text-slate-500">Only the selected option is charged for each reservation day${days > 1 ? ` (${days} days selected)` : ''}. Whole Day uses the package rate; Half Day is ½ of the package rate; By Hour is the package rate ÷ 8 hrs × billed hours.</p>
-      </div>
+      <!-- Duration & Billing note -->
+      <p class="text-[10px] font-medium text-slate-500">Duration &amp; Billing Options are set per day in the Daily Schedule section. Whole Day uses the package rate; Half Day is ½ of the package rate; By Hour is the package rate ÷ 8 hrs × billed hours.</p>
 
       <!-- Standard Fees -->
       <div>
@@ -537,19 +660,34 @@ function renderGymnasiumFeeSection() {
       </div>
     </div>
   `;
+  updateDailyFeeLabels(breakdown);
 }
 
 function syncScheduleContextFromInputs() {
-  const dateStr = document.getElementById('newResDate')?.value || '';
-  const startTime = document.getElementById('newResStart')?.value || '';
-  const endTime = document.getElementById('newResEnd')?.value || '';
-  const detected = detectScheduleContext(dateStr, startTime, endTime);
+  const days = getActiveDaySchedules();
+  let isWeekend = false;
+  let isNightOvertime = false;
+
+  if (days.length) {
+    days.forEach((day) => {
+      const detected = detectScheduleContext(day.date, day.startTime, day.endTime);
+      if (detected.isWeekend) isWeekend = true;
+      if (detected.isNightOvertime) isNightOvertime = true;
+    });
+  } else {
+    const dateStr = document.getElementById('newResDate')?.value || '';
+    const startTime = document.getElementById('newResStart')?.value || '';
+    const endTime = document.getElementById('newResEnd')?.value || '';
+    const detected = detectScheduleContext(dateStr, startTime, endTime);
+    isWeekend = detected.isWeekend;
+    isNightOvertime = detected.isNightOvertime;
+  }
 
   if (!reservationState.manualContextOverrides.weekend) {
-    reservationState.gymConfig.isWeekend = detected.isWeekend;
+    reservationState.gymConfig.isWeekend = isWeekend;
   }
   if (!reservationState.manualContextOverrides.night) {
-    reservationState.gymConfig.isNightOvertime = detected.isNightOvertime;
+    reservationState.gymConfig.isNightOvertime = isNightOvertime;
   }
 }
 
@@ -569,12 +707,6 @@ function bindGymnasiumSectionEvents() {
 
     if (target.classList.contains('gym-pkg-radio')) {
       reservationState.gymConfig.packageId = target.value;
-      renderGymnasiumFeeSection();
-      return;
-    }
-
-    if (target.classList.contains('gym-duration-radio')) {
-      reservationState.gymConfig.durationMode = target.value;
       renderGymnasiumFeeSection();
       return;
     }
@@ -620,18 +752,67 @@ function bindGymnasiumSectionEvents() {
   });
 }
 
+function bindDailyScheduleEvents() {
+  const section = document.getElementById('dailyScheduleSection');
+  if (!section || section.dataset.bound) return;
+  section.dataset.bound = 'true';
+
+  const handleTimeChange = (target) => {
+    const rawIndex = target.dataset.dayStart ?? target.dataset.dayEnd;
+    const index = Number(rawIndex);
+    if (!Number.isInteger(index)) return;
+    const day = reservationState.daySchedules[index];
+    if (!day) return;
+
+    if (target.dataset.dayStart !== undefined) {
+      day.startTime = normalizeScheduleTime(target.value);
+    } else if (target.dataset.dayEnd !== undefined) {
+      day.endTime = normalizeScheduleTime(target.value);
+    }
+
+    syncScheduleContextFromInputs();
+    renderGymnasiumFeeSection();
+    renderAvailabilityStatus();
+  };
+
+  section.addEventListener('input', (e) => {
+    const target = e.target;
+    if (target.matches('[data-day-start], [data-day-end]')) {
+      handleTimeChange(target);
+    }
+  });
+
+  section.addEventListener('change', (e) => {
+    const target = e.target;
+
+    if (target.matches('[data-day-duration]')) {
+      const index = Number(target.dataset.dayDuration);
+      const day = reservationState.daySchedules[index];
+      if (day && isDurationMode(target.value)) {
+        day.durationMode = target.value;
+        reservationState.gymConfig.durationMode = target.value;
+        syncScheduleContextFromInputs();
+        renderGymnasiumFeeSection();
+      }
+      return;
+    }
+
+    if (target.matches('[data-day-start], [data-day-end]')) {
+      handleTimeChange(target);
+    }
+  });
+}
+
 function renderAvailabilityStatus() {
   const box = document.getElementById('reservationAvailabilityBox');
   const saveBtn = document.getElementById('saveReservationBtn');
   if (!box) return;
 
+  syncDaySchedulesFromInputs();
+
   const facility = document.getElementById('newResFacility')?.value;
-  const dateOfUse = document.getElementById('newResDate')?.value;
-  const endDateOfUse = document.getElementById('newResEndDate')?.value || dateOfUse;
-  const dateLabel = endDateOfUse && endDateOfUse !== dateOfUse ? `${dateOfUse} to ${endDateOfUse}` : dateOfUse;
+  const { startDate: dateOfUse, endDate: endDateOfUse } = getSelectedDateRange();
   const dateError = dateOfUse ? validateBookingDates(dateOfUse, endDateOfUse) : '';
-  const startTime = document.getElementById('newResStart')?.value;
-  const endTime = document.getElementById('newResEnd')?.value;
 
   if (!facility || !dateOfUse) {
     box.classList.add('hidden');
@@ -640,74 +821,124 @@ function renderAvailabilityStatus() {
     return;
   }
 
+  const days = getActiveDaySchedules();
   const bookings = reservationState.dateBookings || [];
-  const startSec = toSeconds(startTime);
-  const endSec = toSeconds(endTime);
+  const dateLabel = formatScheduleRangeLabel(dateOfUse, endDateOfUse);
 
-  const overlapping =
-    startSec !== null && endSec !== null && startSec < endSec
-      ? bookings.filter((b) => {
-          const bStart = toSeconds(b.start_time);
-          const bEnd = toSeconds(b.end_time);
-          return bStart !== null && bEnd !== null && bStart < endSec && bEnd > startSec;
-        })
-      : [];
+  let hasMissingDayTime = false;
+  const invalidDayDates = [];
+  const conflicts = [];
+  const bookingWindowsShown = [];
+  const seenShown = new Set();
 
-  const hasInvalidTimeRange = startSec !== null && endSec !== null && startSec >= endSec;
-  const hasConflict = overlapping.length > 0;
+  days.forEach((day) => {
+    const startSec = toSeconds(day.startTime);
+    const endSec = toSeconds(day.endTime);
 
+    if (startSec === null || endSec === null) {
+      hasMissingDayTime = true;
+      return;
+    }
+    if (startSec >= endSec) {
+      invalidDayDates.push(day.date);
+      return;
+    }
+
+    bookings.forEach((booking) => {
+      const window = getDayWindowForDate(booking, day.date);
+      if (!window || !window.startTime || !window.endTime) return;
+      const bStart = toSeconds(window.startTime);
+      const bEnd = toSeconds(window.endTime);
+      if (bStart === null || bEnd === null) return;
+
+      const entry = {
+        date: day.date,
+        startTime: window.startTime,
+        endTime: window.endTime,
+        status: booking.status,
+        booking,
+      };
+      const key = `${booking.res_id}|${day.date}`;
+      if (!seenShown.has(key)) {
+        seenShown.add(key);
+        bookingWindowsShown.push(entry);
+      }
+      if (startSec < bEnd && bStart < endSec) {
+        conflicts.push({ day, booking, window, entry });
+      }
+    });
+  });
+
+  const hasConflict = conflicts.length > 0;
   box.classList.remove('hidden');
 
-  if (bookings.length === 0) {
+  if (hasMissingDayTime) {
+    box.className =
+      'sm:col-span-2 rounded-xl border border-amber-200 bg-amber-50 p-3 text-xs text-amber-900';
+    box.innerHTML =
+      '<p class="font-semibold">Set a start and end time for every reservation day above to check availability.</p>';
+  } else if (bookings.length === 0) {
     box.className =
       'sm:col-span-2 rounded-xl border border-emerald-200 bg-emerald-50 p-3 text-xs text-emerald-800';
     box.innerHTML = `<p class="font-semibold">No existing bookings for ${escapeHtml(facility)} on ${escapeHtml(dateLabel)}.</p>`;
-  } else {
-    const itemsHtml = bookings
-      .map((b) => {
-        const isHit = overlapping.some((o) => o.res_id === b.res_id);
-        return `
-          <span class="inline-flex items-center gap-1.5 rounded-lg px-2.5 py-1 text-[11px] font-semibold ${
-            isHit
-              ? 'bg-rose-100 text-rose-800 ring-1 ring-inset ring-rose-300'
-              : 'bg-white text-slate-700 ring-1 ring-inset ring-slate-200'
-          }">
-            <span>${escapeHtml(formatTime12(b.start_time))} – ${escapeHtml(formatTime12(b.end_time))}</span>
-            <span class="opacity-75">(${escapeHtml(b.status)})</span>
+  } else if (hasConflict) {
+    const itemsHtml = conflicts
+      .map(
+        ({ entry }) => `
+          <span class="inline-flex items-center gap-1.5 rounded-lg bg-rose-100 px-2.5 py-1 text-[11px] font-semibold text-rose-800 ring-1 ring-inset ring-rose-300">
+            <span>${escapeHtml(formatShortScheduleDate(entry.date))} · ${escapeHtml(formatTime12(entry.startTime))} – ${escapeHtml(formatTime12(entry.endTime))}</span>
+            <span class="opacity-75">(${escapeHtml(entry.status)})</span>
           </span>
-        `;
-      })
+        `
+      )
       .join('');
-
-    box.className = hasConflict
-      ? 'sm:col-span-2 rounded-xl border border-rose-200 bg-rose-50 p-3 text-xs text-rose-800'
-      : 'sm:col-span-2 rounded-xl border border-amber-200 bg-amber-50 p-3 text-xs text-amber-900';
-
+    box.className =
+      'sm:col-span-2 rounded-xl border border-rose-200 bg-rose-50 p-3 text-xs text-rose-800';
     box.innerHTML = `
-      <p class="font-bold">${
-        hasConflict
-          ? 'Selected time overlaps with an existing booking:'
-          : `Existing bookings on ${escapeHtml(dateLabel)}:`
-      }</p>
+      <p class="font-bold">Selected time overlaps with an existing booking:</p>
+      <div class="mt-2 flex flex-wrap gap-1.5">${itemsHtml}</div>
+    `;
+  } else {
+    const itemsHtml = bookingWindowsShown
+      .map(
+        (entry) => `
+          <span class="inline-flex items-center gap-1.5 rounded-lg bg-white px-2.5 py-1 text-[11px] font-semibold text-slate-700 ring-1 ring-inset ring-slate-200">
+            <span>${escapeHtml(formatShortScheduleDate(entry.date))} · ${escapeHtml(formatTime12(entry.startTime))} – ${escapeHtml(formatTime12(entry.endTime))}</span>
+            <span class="opacity-75">(${escapeHtml(entry.status)})</span>
+          </span>
+        `
+      )
+      .join('');
+    box.className =
+      'sm:col-span-2 rounded-xl border border-amber-200 bg-amber-50 p-3 text-xs text-amber-900';
+    box.innerHTML = `
+      <p class="font-bold">Existing bookings on ${escapeHtml(dateLabel)}:</p>
       <div class="mt-2 flex flex-wrap gap-1.5">${itemsHtml}</div>
     `;
   }
 
+  const hasInvalidDayRange = invalidDayDates.length > 0;
+
   if (dateError) {
     setModalError(dateError);
-  } else if (hasInvalidTimeRange) {
-    setModalError('End time must be later than start time.');
+  } else if (hasInvalidDayRange) {
+    const label = invalidDayDates.map((date) => formatScheduleDate(date)).join(', ');
+    setModalError(`End time must be later than start time on ${label}.`);
   } else if (hasConflict) {
-    const first = overlapping[0];
+    const first = conflicts[0];
     setModalError(
-      `Time slot unavailable: conflicts with an existing ${String(first.status || '').toLowerCase()} reservation (${formatTime12(first.start_time)} – ${formatTime12(first.end_time)}).`
+      `Time slot unavailable: conflicts with an existing ${String(first.booking.status || '').toLowerCase()} reservation (${formatTime12(first.window.startTime)} – ${formatTime12(first.window.endTime)}) on ${formatScheduleDate(first.day.date)}.`
     );
   } else {
     setModalError('');
   }
 
   if (saveBtn) {
-    const blocked = hasConflict || hasInvalidTimeRange || Boolean(dateError);
+    const blocked =
+      hasConflict ||
+      hasInvalidDayRange ||
+      hasMissingDayTime ||
+      Boolean(dateError);
     saveBtn.disabled = blocked;
     saveBtn.classList.toggle('opacity-50', blocked);
     saveBtn.classList.toggle('cursor-not-allowed', blocked);
@@ -744,6 +975,26 @@ async function refreshAvailabilityForModal() {
   }
 
   renderAvailabilityStatus();
+}
+
+function getReservationTimeCells(reservation) {
+  const schedules = getReservationScheduleDays(reservation);
+  const saved = getReservationDaySchedules(reservation);
+  const varying = hasVaryingDayTimes(reservation);
+  const tooltip = (saved.length ? saved : schedules)
+    .map((day) => {
+      const modeLabel = day.durationMode ? ` · ${getDurationModeLabel(day.durationMode)}` : '';
+      return `${formatScheduleDate(day.date)}: ${formatTime12(day.startTime)} – ${formatTime12(day.endTime)}${modeLabel}`;
+    })
+    .join('\n');
+  const badge = varying
+    ? ` <span class="ml-1 inline-flex items-center rounded-full bg-amber-50 px-1.5 py-0.5 text-[9px] font-extrabold uppercase tracking-wide text-amber-700 ring-1 ring-inset ring-amber-200" title="${escapeHtml(tooltip)}">Varies</span>`
+    : '';
+
+  return {
+    startHtml: `${formatTime12(reservation.start_time)}${badge}`,
+    endHtml: formatTime12(reservation.end_time),
+  };
 }
 
 function renderFeeCell(reservation) {
@@ -844,7 +1095,9 @@ export async function renderReservationsTable() {
   }
 
   tbody.innerHTML = filtered
-    .map((reservation) => `
+    .map((reservation) => {
+      const timeCells = getReservationTimeCells(reservation);
+      return `
       <tr class="table-row">
         <td class="px-5 py-3.5 text-sm font-bold text-slate-700 whitespace-nowrap">#${escapeHtml(reservation.res_id)}</td>
         <td class="px-5 py-3.5 text-xs text-slate-500 whitespace-nowrap">${escapeHtml(formatTimestamp(reservation.timestamp))}</td>
@@ -853,8 +1106,8 @@ export async function renderReservationsTable() {
         <td class="px-5 py-3.5 text-sm font-medium text-slate-700 whitespace-nowrap">${escapeHtml(reservation.res_facility || '')}</td>
         <td class="px-5 py-3.5 text-sm text-slate-600 max-w-[200px] truncate" title="${escapeHtml(reservation.purpose || '')}">${escapeHtml(reservation.purpose || '—')}</td>
         <td class="px-5 py-3.5 text-sm text-slate-700 whitespace-nowrap">${escapeHtml(reservation.end_date_of_use && reservation.end_date_of_use !== reservation.date_of_use ? `${formatDateOnly(reservation.date_of_use)} → ${formatDateOnly(reservation.end_date_of_use)}` : formatDateOnly(reservation.date_of_use))}</td>
-        <td class="px-5 py-3.5 text-sm text-slate-600 whitespace-nowrap">${formatTime12(reservation.start_time)}</td>
-        <td class="px-5 py-3.5 text-sm text-slate-600 whitespace-nowrap">${formatTime12(reservation.end_time)}</td>
+        <td class="px-5 py-3.5 text-sm text-slate-600 whitespace-nowrap">${timeCells.startHtml}</td>
+        <td class="px-5 py-3.5 text-sm text-slate-600 whitespace-nowrap">${timeCells.endHtml}</td>
         <td class="px-5 py-3.5 whitespace-nowrap">
           <span class="${getStatusClass(reservation.status)}">
             ${escapeHtml(reservation.status || '')}
@@ -885,7 +1138,8 @@ export async function renderReservationsTable() {
           </div>
         </td>
       </tr>
-    `)
+    `;
+    })
     .join('');
 
   tbody.querySelectorAll('.receipt-btn').forEach((btn) => {
@@ -925,6 +1179,7 @@ export async function renderReservationsTable() {
 function resetReservationForm() {
   window.editingReservationId = null;
   reservationState.dateBookings = [];
+  reservationState.daySchedules = [];
   reservationState.gymConfig = createDefaultGymFeeConfig();
   reservationState.manualContextOverrides = { weekend: false, night: false };
   reservationState.editingWasFree = false;
@@ -955,20 +1210,28 @@ function resetReservationForm() {
   setContactError(false);
   bindDateInputGuards();
 
+  renderDailyScheduleSection();
   renderAvailabilityStatus();
   syncFreeUseUi();
 }
 
 async function saveReservation() {
   const facility = document.getElementById('newResFacility').value;
-  const startDate = document.getElementById('newResDate').value;
-  const endDate = document.getElementById('newResEndDate')?.value || startDate;
-  const startTimeValue = document.getElementById('newResStart').value;
-  const endTimeValue = document.getElementById('newResEnd').value;
-  const isFree = isFreeChecked() && isGymnasiumFacility(facility);
+  const { startDate, endDate } = getSelectedDateRange();
+  const isGym = isGymnasiumFacility(facility);
+  const isFree = isFreeChecked() && isGym;
   const freeCategory = isFree ? (document.getElementById('newResFreeCategory')?.value || '').trim() : null;
   const freeReason = isFree ? (document.getElementById('newResFreeReason')?.value || '').trim() : null;
   const selectedStatus = document.getElementById('newResStatus').value;
+
+  syncDaySchedulesFromInputs();
+  const daySchedules = getActiveDaySchedules();
+  const firstDay = daySchedules[0];
+  const lastDay = daySchedules[daySchedules.length - 1];
+  const derivedStartTime =
+    firstDay?.startTime || normalizeScheduleTime(document.getElementById('newResStart')?.value);
+  const derivedEndTime =
+    lastDay?.endTime || normalizeScheduleTime(document.getElementById('newResEnd')?.value);
 
   const reservation = {
     res_fullname: document.getElementById('newResName').value.trim(),
@@ -977,8 +1240,8 @@ async function saveReservation() {
     purpose: document.getElementById('newResPurpose').value.trim(),
     date_of_use: startDate,
     end_date_of_use: endDate,
-    start_time: document.getElementById('newResStart').value,
-    end_time: document.getElementById('newResEnd').value,
+    start_time: derivedStartTime,
+    end_time: derivedEndTime,
     status: selectedStatus,
     control_number: document.getElementById('newResControlNumber').value.trim(),
     is_free: isFree ? 1 : 0,
@@ -986,13 +1249,18 @@ async function saveReservation() {
     free_reason: isFree ? (freeReason || null) : null,
   };
 
-  if (isGymnasiumFacility(facility)) {
-    const days = countReservationDays(startDate, endDate);
+  if (daySchedules.length) {
+    reservation.day_schedules = buildDaySchedulesPayload(daySchedules);
+  }
+
+  if (isGym) {
+    const days = daySchedules.length || countReservationDays(startDate, endDate);
     const breakdown = computeGymnasiumFeeBreakdown(reservationState.gymConfig, {
       days,
       waivePackage: isFree,
-      startTime: startTimeValue,
-      endTime: endTimeValue,
+      startTime: derivedStartTime,
+      endTime: derivedEndTime,
+      daySchedules: daySchedules.length ? daySchedules : undefined,
     });
 
     if (isSuperAdmin()) {
@@ -1064,6 +1332,33 @@ async function saveReservation() {
     return;
   }
 
+  if (!daySchedules.length) {
+    const msg = 'Please select a reservation date and set the schedule for each day.';
+    setModalError(msg);
+    showToast(msg, 'error');
+    return;
+  }
+
+  const incompleteDay = daySchedules.find((day) => !day.startTime || !day.endTime);
+  if (incompleteDay) {
+    const msg = `Please set both start and end time for ${formatScheduleDate(incompleteDay.date)}.`;
+    setModalError(msg);
+    showToast(msg, 'error');
+    renderAvailabilityStatus();
+    return;
+  }
+
+  const invalidDay = daySchedules.find(
+    (day) => toSeconds(day.startTime) >= toSeconds(day.endTime)
+  );
+  if (invalidDay) {
+    const msg = `End time must be later than start time on ${formatScheduleDate(invalidDay.date)}.`;
+    setModalError(msg);
+    showToast(msg, 'error');
+    renderAvailabilityStatus();
+    return;
+  }
+
   let response;
 
   if (window.editingReservationId) {
@@ -1130,8 +1425,8 @@ async function editReservation(id) {
     if (endDateEl.value === (reservation.date_of_use ?? '')) endDateEl.value = '';
   }
   bindDateInputGuards();
-  document.getElementById('newResStart').value = reservation.start_time ?? '';
-  document.getElementById('newResEnd').value = reservation.end_time ?? '';
+  document.getElementById('newResStart').value = normalizeScheduleTime(reservation.start_time);
+  document.getElementById('newResEnd').value = normalizeScheduleTime(reservation.end_time);
 
   const savedGym = parseGymFeeDetails(reservation.gym_fee_details);
   if (savedGym) {
@@ -1144,8 +1439,21 @@ async function editReservation(id) {
   } else {
     reservationState.gymConfig = createDefaultGymFeeConfig();
     reservationState.manualContextOverrides = { weekend: false, night: false };
-    syncScheduleContextFromInputs();
   }
+
+  const savedDaySchedules = getReservationDaySchedules(reservation);
+  const defaultMode = isDurationMode(reservationState.gymConfig.durationMode)
+    ? reservationState.gymConfig.durationMode
+    : 'whole_day';
+  reservationState.daySchedules = savedDaySchedules.map((day) => ({
+    date: day.date,
+    startTime: day.startTime,
+    endTime: day.endTime,
+    durationMode: isDurationMode(day.durationMode) ? day.durationMode : defaultMode,
+  }));
+  syncDaySchedulesFromInputs();
+  syncScheduleContextFromInputs();
+  renderDailyScheduleSection();
 
   reservationState.editingWasFree = isReservationFree(reservation);
   reservationState.editingHadSavedGym = Boolean(savedGym);
@@ -1229,6 +1537,7 @@ export function initReservationsPage() {
   }
 
   bindGymnasiumSectionEvents();
+  bindDailyScheduleEvents();
   renderReservationsTable();
   loadFacilitiesDropdown();
 
@@ -1254,6 +1563,8 @@ export function initReservationsPage() {
   syncFreeUseUi();
 
   facilityInput?.addEventListener('change', () => {
+    syncDaySchedulesFromInputs();
+    renderDailyScheduleSection();
     syncScheduleContextFromInputs();
     syncFreeUseUi();
     refreshAvailabilityForModal();
@@ -1261,6 +1572,8 @@ export function initReservationsPage() {
 
   dateInput?.addEventListener('change', () => {
     bindDateInputGuards();
+    syncDaySchedulesFromInputs();
+    renderDailyScheduleSection();
     syncScheduleContextFromInputs();
     renderGymnasiumFeeSection();
     refreshAvailabilityForModal();
@@ -1268,18 +1581,24 @@ export function initReservationsPage() {
 
   endDateInput?.addEventListener('change', () => {
     bindDateInputGuards();
+    syncDaySchedulesFromInputs();
+    renderDailyScheduleSection();
     syncScheduleContextFromInputs();
     renderGymnasiumFeeSection();
     refreshAvailabilityForModal();
   });
 
   startInput?.addEventListener('input', () => {
+    syncDaySchedulesFromInputs({ resetTimes: true });
+    renderDailyScheduleSection();
     syncScheduleContextFromInputs();
     renderGymnasiumFeeSection();
     renderAvailabilityStatus();
   });
 
   endInput?.addEventListener('input', () => {
+    syncDaySchedulesFromInputs({ resetTimes: true });
+    renderDailyScheduleSection();
     syncScheduleContextFromInputs();
     renderGymnasiumFeeSection();
     renderAvailabilityStatus();

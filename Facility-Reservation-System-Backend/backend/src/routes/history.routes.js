@@ -24,6 +24,7 @@ SELECT
   COALESCE(r.is_free, 0) AS is_free,
   r.free_category,
   r.free_reason,
+  r.day_schedules,
   'Completed' AS display_status,
   r.status AS reservation_status
 FROM reservations r

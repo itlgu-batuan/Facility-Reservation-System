@@ -52,13 +52,14 @@ app.get('/', (req, res) => {
 // ===============================
 const db = require('./src/config/db');
 
-async function ensureReservationFreeColumns() {
+async function ensureReservationColumns() {
   const [columns] = await db.query('SHOW COLUMNS FROM reservations');
   const existing = new Set(columns.map((column) => column.Field));
   const required = [
     ['is_free', 'TINYINT(1) NOT NULL DEFAULT 0'],
     ['free_category', 'VARCHAR(100) NULL'],
     ['free_reason', 'VARCHAR(255) NULL'],
+    ['day_schedules', 'LONGTEXT NULL'],
   ];
 
   for (const [name, definition] of required) {
@@ -103,7 +104,7 @@ const PORT = process.env.PORT || 3001;
 
 (async () => {
   try {
-    await ensureReservationFreeColumns();
+    await ensureReservationColumns();
   } catch (err) {
     console.error('Schema check failed:', err && err.message ? err.message : err);
   }

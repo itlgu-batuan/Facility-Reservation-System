@@ -1,4 +1,9 @@
 import { escapeHtml, getStatusClass } from './utils.js';
+import {
+  getDayWindowForDate,
+  getDurationModeLabel,
+  getReservationScheduleDays,
+} from './daySchedules.js?v=20261228-9';
 
 const API_BASE = (window.API_BASE || window.location.origin) + '/api';
 
@@ -163,57 +168,83 @@ function getCalendarEventColor(status) {
   return '#f59e0b';
 }
 
+function buildEventDate(dateKey, timeValue) {
+  const [y, m, d] = dateKey.split('-').map((v) => Number(v));
+  if (!timeValue) return new Date(y, m - 1, d, 0, 0, 0);
+  const parts = String(timeValue).split(':').map((v) => Number(v));
+  return new Date(y, m - 1, d, parts[0] || 0, parts[1] || 0, parts[2] || 0);
+}
+
 function buildCalendarEvents(reservations) {
-  return reservations
-    .map((reservation, index) => {
-      const dateKey = getReservationDateKey(reservation);
-      if (!dateKey) return null;
+  const events = [];
 
-      const status = normalizeStatus(reservation.status);
-      const facility = String(getReservationFacility(reservation)).trim() || 'Unknown Facility';
+  reservations.forEach((reservation, index) => {
+    const status = normalizeStatus(reservation.status);
+    const facility = String(getReservationFacility(reservation)).trim() || 'Unknown Facility';
+    const color = getCalendarEventColor(status);
+    const savedSchedules = getReservationDaySchedules(reservation);
 
-      // Build local Date objects for start/end to avoid timezone shifts
-      const [y, m, d] = dateKey.split('-').map((v) => Number(v));
+    if (savedSchedules.length) {
+      savedSchedules.forEach((day) => {
+        const dateKey = day.date;
+        const start = buildEventDate(dateKey, day.startTime);
+        const end = day.endTime ? buildEventDate(dateKey, day.endTime) : null;
+        const event = {
+          id: `${reservation.res_id ?? 'res'}-${dateKey}-${index}`,
+          title: facility,
+          start,
+          allDay: false,
+          backgroundColor: color,
+          borderColor: color,
+          extendedProps: {
+            facility,
+            dateKey,
+            status,
+            startTime: day.startTime,
+            endTime: day.endTime,
+            durationMode: day.durationMode,
+          },
+        };
+        if (end) event.end = end;
+        events.push(event);
+      });
+      return;
+    }
 
-      let start = null;
-      if (reservation.start_time) {
-        const parts = String(reservation.start_time).split(':').map((v) => Number(v));
-        start = new Date(y, m - 1, d, parts[0] || 0, parts[1] || 0, parts[2] || 0);
-      } else {
-        start = new Date(y, m - 1, d, 0, 0, 0);
-      }
+    const dateKey = getReservationDateKey(reservation);
+    if (!dateKey) return;
 
-      let end = null;
-      const endDateKey = getReservationEndDateKey(reservation) || dateKey;
+    const start = buildEventDate(dateKey, reservation.start_time);
+    let end = null;
+    const endDateKey = getReservationEndDateKey(reservation) || dateKey;
+    if (reservation.end_time) {
+      end = buildEventDate(endDateKey, reservation.end_time);
+    } else if (endDateKey && endDateKey !== dateKey) {
       const [ey, em, ed] = endDateKey.split('-').map((v) => Number(v));
-      if (reservation.end_time) {
-        const parts = String(reservation.end_time).split(':').map((v) => Number(v));
-        end = new Date(ey, em - 1, ed, parts[0] || 0, parts[1] || 0, parts[2] || 0);
-      } else if (endDateKey && endDateKey !== dateKey) {
-        end = new Date(ey, em - 1, ed + 1, 0, 0, 0);
-      }
+      end = new Date(ey, em - 1, ed + 1, 0, 0, 0);
+    }
 
-      const event = {
-        id: reservation.res_id ?? `${dateKey}-${index}`,
-        title: facility,
-        start,
-        allDay: false,
-        backgroundColor: getCalendarEventColor(status),
-        borderColor: getCalendarEventColor(status),
-        extendedProps: {
-          facility,
-          dateKey,
-          status,
-          startTime: reservation.start_time,
-          endTime: reservation.end_time,
-        },
-      };
+    const event = {
+      id: reservation.res_id ?? `${dateKey}-${index}`,
+      title: facility,
+      start,
+      allDay: false,
+      backgroundColor: color,
+      borderColor: color,
+      extendedProps: {
+        facility,
+        dateKey,
+        status,
+        startTime: reservation.start_time,
+        endTime: reservation.end_time,
+      },
+    };
 
-      if (end) event.end = end;
+    if (end) event.end = end;
+    events.push(event);
+  });
 
-      return event;
-    })
-    .filter(Boolean);
+  return events;
 }
 
 function renderReservationList(dateKey, reservations) {
@@ -240,7 +271,13 @@ function renderReservationList(dateKey, reservations) {
   listEl.innerHTML = reservations.map((reservation) => {
     const status = normalizeStatus(reservation.status);
     const facility = escapeHtml(String(getReservationFacility(reservation)));
-    const timeRange = `${escapeHtml(formatTime(reservation.start_time))} - ${escapeHtml(formatTime(reservation.end_time))}`;
+    const dayWindow = getDayWindowForDate(reservation, dateKey);
+    const startTime = dayWindow?.startTime || reservation.start_time || '';
+    const endTime = dayWindow?.endTime || reservation.end_time || '';
+    const modeLabel = dayWindow?.durationMode
+      ? getDurationModeLabel(dayWindow.durationMode)
+      : '';
+    const timeRange = `${escapeHtml(formatTime(startTime))} - ${escapeHtml(formatTime(endTime))}${modeLabel ? ` · ${escapeHtml(modeLabel)}` : ''}`;
 
     return `
       <article class="rounded-[1.25rem] border border-slate-200 bg-white p-4 shadow-sm">
@@ -327,7 +364,11 @@ function initOverviewCalendar(reservations) {
   const reservationsByDate = new Map();
 
   reservations.forEach((reservation) => {
-    getReservationDateKeys(reservation).forEach((dateKey) => {
+    const scheduleDates = getReservationScheduleDays(reservation).map((day) => day.date);
+    const dateKeys = scheduleDates.length
+      ? scheduleDates
+      : getReservationDateKeys(reservation);
+    dateKeys.forEach((dateKey) => {
       if (!reservationsByDate.has(dateKey)) {
         reservationsByDate.set(dateKey, []);
       }

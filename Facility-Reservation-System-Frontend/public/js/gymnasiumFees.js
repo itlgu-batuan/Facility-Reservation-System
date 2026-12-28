@@ -301,7 +301,12 @@ function resolveBillableHours(options, safe) {
 
 function durationLabelFor(mode, hours) {
   if (mode === 'half_day') return 'Half Day (4 hrs)';
-  if (mode === 'by_hour') return `By Hour (${hours} ${hours === 1 ? 'hour' : 'hours'})`;
+  if (mode === 'by_hour') {
+    return Number.isFinite(hours) && hours > 0
+      ? `By Hour (${hours} ${hours === 1 ? 'hour' : 'hours'})`
+      : 'By Hour (per day)';
+  }
+  if (mode === 'mixed') return 'Per-Day Schedule';
   return 'Whole Day (8 hrs)';
 }
 
@@ -348,6 +353,7 @@ export function buildGymFeeDetailsPayload(breakdown) {
     durationMode: breakdown.durationMode,
     durationLabel: breakdown.durationLabel,
     billableHours: breakdown.billableHours ?? null,
+    daySchedules: Array.isArray(breakdown.daySchedules) ? breakdown.daySchedules : null,
     lineItems: breakdown.lineItems,
     rateSnapshot: breakdown.rateSnapshot,
     totalFee: breakdown.totalFee,
@@ -369,6 +375,31 @@ function resolveGymFeeCatalog(options, safe) {
   });
 }
 
+function roundMoney(value) {
+  return Math.round((Number(value) || 0) * 100) / 100;
+}
+
+function shortScheduleDateLabel(value) {
+  const match = String(value ?? '').trim().match(/^(\d{4})-(\d{2})-(\d{2})/);
+  if (!match) return '';
+  const months = [
+    'Jan',
+    'Feb',
+    'Mar',
+    'Apr',
+    'May',
+    'Jun',
+    'Jul',
+    'Aug',
+    'Sep',
+    'Oct',
+    'Nov',
+    'Dec',
+  ];
+  const monthLabel = months[Number(match[2]) - 1] || '';
+  return `${monthLabel} ${Number(match[3])}`.trim();
+}
+
 export function computeGymnasiumFeeBreakdown(config, options = {}) {
   const safe = {
     ...createDefaultGymFeeConfig(),
@@ -380,45 +411,136 @@ export function computeGymnasiumFeeBreakdown(config, options = {}) {
     operators: config?.operators && typeof config.operators === 'object' ? config.operators : {},
   };
 
-  const providedDays = Number(options.days);
-  let days;
-  if (Number.isFinite(providedDays) && providedDays > 0) {
-    days = Math.floor(providedDays);
-  } else {
-    const startDate = options.dateOfUse ?? safe.dateOfUse ?? safe.date_of_use;
-    const endDate = options.endDateOfUse ?? safe.endDateOfUse ?? safe.end_date_of_use;
-    if (startDate) {
-      days = countReservationDays(startDate, endDate);
-    } else {
-      const configDays = Number(safe.days);
-      days = Number.isFinite(configDays) && configDays > 0 ? Math.floor(configDays) : 1;
-    }
-  }
-
   const catalog = resolveGymFeeCatalog(options, safe);
   const residency = safe.residency === 'non_resident' ? 'non_resident' : 'resident';
   const pkg = catalog.packages.find((p) => p.id === safe.packageId) || catalog.packages[0];
-  const durationMode = DURATION_MODES.includes(safe.durationMode) ? safe.durationMode : 'whole_day';
-  const billableHours = durationMode === 'by_hour' ? resolveBillableHours(options, safe) : null;
   const packageRate = residency === 'non_resident' ? pkg.nonResidentRate : pkg.residentRate;
+  const packageWaived = Boolean(
+    options.waivePackage ?? safe.packageWaived ?? safe.isFreePackage ?? safe.is_free
+  );
+  const fallbackMode = DURATION_MODES.includes(safe.durationMode) ? safe.durationMode : 'whole_day';
+  const residencyLabel = residency === 'non_resident' ? 'Non Resident' : 'Resident';
 
   // Every package rate covers one whole day (8 hours). Half Day is half of
   // the package rate; By Hour is the package rate divided by 8 hours, times
   // the billed hours, for each reservation day.
-  let dailyBaseAmount;
-  if (durationMode === 'half_day') {
-    dailyBaseAmount = packageRate / 2;
-  } else if (durationMode === 'by_hour') {
-    dailyBaseAmount = (packageRate / 8) * billableHours;
-  } else {
-    dailyBaseAmount = packageRate;
-  }
-  dailyBaseAmount = Math.round(dailyBaseAmount * 100) / 100;
+  const dailyBaseFor = (mode, hours) => {
+    if (mode === 'half_day') return roundMoney(packageRate / 2);
+    if (mode === 'by_hour') return roundMoney((packageRate / 8) * hours);
+    return roundMoney(packageRate);
+  };
 
-  const originalPackageAmount = Math.round(dailyBaseAmount * days * 100) / 100;
-  const packageWaived = Boolean(options.waivePackage ?? safe.packageWaived ?? safe.isFreePackage ?? safe.is_free);
+  const rawScheduleDays = Array.isArray(options.daySchedules)
+    ? options.daySchedules.filter((entry) => entry && typeof entry === 'object')
+    : [];
+  const hasDaySchedules = rawScheduleDays.length > 0;
+
+  let days;
+  if (hasDaySchedules) {
+    days = rawScheduleDays.length;
+  } else {
+    const providedDays = Number(options.days);
+    if (Number.isFinite(providedDays) && providedDays > 0) {
+      days = Math.floor(providedDays);
+    } else {
+      const startDate = options.dateOfUse ?? safe.dateOfUse ?? safe.date_of_use;
+      const endDate = options.endDateOfUse ?? safe.endDateOfUse ?? safe.end_date_of_use;
+      if (startDate) {
+        days = countReservationDays(startDate, endDate);
+      } else {
+        const configDays = Number(safe.days);
+        days = Number.isFinite(configDays) && configDays > 0 ? Math.floor(configDays) : 1;
+      }
+    }
+  }
+
+  let scheduleDays = null;
+  let durationMode = fallbackMode;
+  let durationLabel;
+  let billableHours = null;
+  let dailyBaseAmount = null;
+  let originalPackageAmount = 0;
+  let packageLineItems = [];
+
+  if (hasDaySchedules) {
+    scheduleDays = rawScheduleDays.map((entry) => {
+      const mode = DURATION_MODES.includes(entry.durationMode)
+        ? entry.durationMode
+        : fallbackMode;
+      const startTime = String(entry.startTime ?? entry.start_time ?? '').trim();
+      const endTime = String(entry.endTime ?? entry.end_time ?? '').trim();
+      const hours =
+        mode === 'by_hour'
+          ? startTime && endTime
+            ? calculateBillableHours(startTime, endTime)
+            : resolveBillableHours({}, { ...safe, billableHours: entry.billableHours })
+          : null;
+      const base = dailyBaseFor(mode, hours);
+      return {
+        date: String(entry.date ?? '').trim(),
+        startTime,
+        endTime,
+        durationMode: mode,
+        durationLabel: durationLabelFor(mode, hours),
+        billableHours: hours,
+        dailyBaseAmount: base,
+        amount: packageWaived ? 0 : base,
+      };
+    });
+
+    const modes = new Set(scheduleDays.map((day) => day.durationMode));
+    durationMode = modes.size === 1 ? Array.from(modes)[0] : 'mixed';
+    if (durationMode === 'mixed') {
+      durationLabel = 'Per-Day Schedule';
+    } else if (durationMode === 'by_hour') {
+      const hoursSet = new Set(scheduleDays.map((day) => day.billableHours));
+      if (hoursSet.size === 1) {
+        billableHours = Array.from(hoursSet)[0];
+        durationLabel = durationLabelFor('by_hour', billableHours);
+      } else {
+        durationLabel = durationLabelFor('by_hour', null);
+      }
+    } else {
+      durationLabel = durationLabelFor(durationMode, null);
+    }
+
+    const bases = new Set(scheduleDays.map((day) => day.dailyBaseAmount));
+    dailyBaseAmount = bases.size === 1 ? scheduleDays[0].dailyBaseAmount : null;
+    originalPackageAmount = roundMoney(
+      scheduleDays.reduce((sum, day) => sum + day.dailyBaseAmount, 0)
+    );
+
+    packageLineItems = scheduleDays.map((day) => {
+      const dateLabel = shortScheduleDateLabel(day.date);
+      const baseLabel = `${pkg.name} (${residencyLabel})${dateLabel ? ` — ${dateLabel}` : ''} · ${day.durationLabel}`;
+      return {
+        label: packageWaived ? `${baseLabel} — FREE` : baseLabel,
+        amount: day.amount,
+        date: day.date,
+        startTime: day.startTime,
+        endTime: day.endTime,
+        durationMode: day.durationMode,
+        durationLabel: day.durationLabel,
+        billableHours: day.billableHours,
+        dailyBaseAmount: day.dailyBaseAmount,
+      };
+    });
+  } else {
+    durationMode = fallbackMode;
+    billableHours = durationMode === 'by_hour' ? resolveBillableHours(options, safe) : null;
+    dailyBaseAmount = dailyBaseFor(durationMode, billableHours);
+    originalPackageAmount = roundMoney(dailyBaseAmount * days);
+    durationLabel = durationLabelFor(durationMode, billableHours);
+    const packageLineLabel = `${pkg.name} (${residencyLabel}) — ${durationLabel} × ${days} ${days === 1 ? 'day' : 'days'}`;
+    packageLineItems = [
+      {
+        label: packageWaived ? `${packageLineLabel} — FREE` : packageLineLabel,
+        amount: packageWaived ? 0 : originalPackageAmount,
+      },
+    ];
+  }
+
   const packageAmount = packageWaived ? 0 : originalPackageAmount;
-  const durationLabel = durationLabelFor(durationMode, billableHours);
 
   const standardLines = catalog.standardFees
     .filter((f) => safe.standardFees.includes(f.id))
@@ -453,14 +575,8 @@ export function computeGymnasiumFeeBreakdown(config, options = {}) {
   }
 
   const totalFee = packageAmount + standardTotal + addonTotal + operatorsTotal;
-
-  const packageLineLabel = `${pkg.name} (${residency === 'non_resident' ? 'Non Resident' : 'Resident'}) — ${durationLabel} × ${days} ${days === 1 ? 'day' : 'days'}`;
-
   const lineItems = [
-    {
-      label: packageWaived ? `${packageLineLabel} — FREE` : packageLineLabel,
-      amount: packageAmount,
-    },
+    ...packageLineItems,
     ...standardLines,
     ...addonItems.map((item) => ({ label: item.label, amount: item.amount })),
     ...operatorItems,
@@ -469,11 +585,11 @@ export function computeGymnasiumFeeBreakdown(config, options = {}) {
   return {
     config: { ...safe, residency, packageId: pkg.id, days, packageWaived, durationMode },
     package: pkg,
-    residencyLabel: residency === 'non_resident' ? 'Non Resident' : 'Resident',
+    residencyLabel,
     durationMode,
     durationLabel,
     billableHours,
-    dailyBaseAmount: Math.round(dailyBaseAmount * 100) / 100,
+    dailyBaseAmount,
     packageAmount,
     waivedPackageAmount: packageWaived ? originalPackageAmount : 0,
     packageWaived,
@@ -484,6 +600,7 @@ export function computeGymnasiumFeeBreakdown(config, options = {}) {
     operatorsTotal,
     totalFee,
     lineItems,
+    daySchedules: scheduleDays,
     rateSnapshot: cloneCatalog(catalog),
   };
 }

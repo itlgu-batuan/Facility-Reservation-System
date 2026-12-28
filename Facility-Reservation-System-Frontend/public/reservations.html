@@ -12,9 +12,9 @@
     <script src="./js/tailwind-cdn.js"></script>
     <link rel="stylesheet" href="./css/styles.css">
     <link rel="stylesheet" href="./css/ui-theme.css">
-    <script type="module" defer src="js/dashboard.js?v=20261228-8"></script>
+    <script type="module" defer src="js/dashboard.js?v=20261228-9"></script>
     <script src="./js/uiMotion.js"></script>
-    <script src="./js/receiptLetter.js?v=20261228-8"></script>
+    <script src="./js/receiptLetter.js?v=20261228-9"></script>
   </head>
   <body class="dashboard-body text-slate-900" data-page="reservations">
     <div id="appShell" class="dashboard-shell">
@@ -237,14 +237,16 @@
             </div>
 
             <div>
-              <label class="mb-1.5 block text-xs font-bold uppercase tracking-wide text-slate-500">Start Time</label>
+              <label class="mb-1.5 block text-xs font-bold uppercase tracking-wide text-slate-500">Start Time <span class="font-normal normal-case text-slate-400">(all days)</span></label>
               <input id="newResStart" type="time" class="w-full rounded-xl border border-slate-200 px-3.5 py-2.5 text-sm outline-none transition focus:border-blue-500 focus:ring-4 focus:ring-blue-100">
             </div>
 
             <div>
-              <label class="mb-1.5 block text-xs font-bold uppercase tracking-wide text-slate-500">End Time</label>
+              <label class="mb-1.5 block text-xs font-bold uppercase tracking-wide text-slate-500">End Time <span class="font-normal normal-case text-slate-400">(all days)</span></label>
               <input id="newResEnd" type="time" class="w-full rounded-xl border border-slate-200 px-3.5 py-2.5 text-sm outline-none transition focus:border-blue-500 focus:ring-4 focus:ring-blue-100">
             </div>
+
+            <div id="dailyScheduleSection" class="hidden sm:col-span-2 rounded-xl border border-slate-200 bg-slate-50/80 p-4"></div>
 
             <div id="newResFreePackageSection" class="hidden sm:col-span-2 rounded-xl border border-emerald-200 bg-emerald-50/70 p-4">
               <label class="flex cursor-pointer items-start gap-3">

@@ -1,6 +1,11 @@
 const express = require('express');
 const router = express.Router();
 const db = require('../config/db');
+const {
+  normalizeDaySchedulesInput,
+  findScheduleConflicts,
+  buildConflictMessage,
+} = require('../utils/reservationSchedule');
 
 // ===============================
 // DATE & TIME HELPERS
@@ -26,17 +31,6 @@ function normalizeTime(timeStr) {
   if (/^\d{2}:\d{2}$/.test(trimmed)) return `${trimmed}:00`;
   if (/^\d{2}:\d{2}:\d{2}$/.test(trimmed)) return trimmed;
   return trimmed;
-}
-
-function formatTimeLabel(timeStr) {
-  if (!timeStr) return '';
-  const [hStr, mStr] = String(timeStr).split(':');
-  const h = Number(hStr);
-  const m = mStr || '00';
-  if (Number.isNaN(h)) return String(timeStr);
-  const period = h >= 12 ? 'PM' : 'AM';
-  const hour12 = h % 12 || 12;
-  return `${hour12}:${m} ${period}`;
 }
 
 function isInactiveStatus(status) {
@@ -126,14 +120,18 @@ function validateReservationInput(body) {
   return '';
 }
 
-function rangesOverlap(aStart, aEnd, bStart, bEnd) {
-  return aStart <= bEnd && bStart <= aEnd;
-}
-
-async function findConflictingReservations({ facility, dateOfUse, endDateOfUse, startTime, endTime, excludeId = null }) {
+async function findConflictingReservations({
+  facility,
+  dateOfUse,
+  endDateOfUse,
+  startTime,
+  endTime,
+  daySchedules = [],
+  excludeId = null,
+}) {
   const rangeEnd = endDateOfUse || dateOfUse;
-  // Legacy rows have no end_date_of_use column value; treat them as single-day.
-  // Range overlap is enforced in JS below so mixed legacy data stays correct.
+  // Legacy rows have no end_date column value; treat them as single-day.
+  // Range overlap is enforced in JS so mixed legacy and per-day data stays correct.
   const params = [facility, rangeEnd, dateOfUse];
   let excludeClause = '';
 
@@ -152,7 +150,8 @@ async function findConflictingReservations({ facility, dateOfUse, endDateOfUse, 
         start_time,
         end_time,
         status,
-        control_number
+        control_number,
+        day_schedules
       FROM reservations
       WHERE LOWER(TRIM(res_facility)) = LOWER(TRIM(?))
         AND date_of_use <= ?
@@ -164,22 +163,14 @@ async function findConflictingReservations({ facility, dateOfUse, endDateOfUse, 
     params
   );
 
-  return rows.filter((r) => {
-    const rStart = r.date_of_use;
-    const rEnd = r.end_date_of_use || r.date_of_use;
-    if (!rangesOverlap(dateOfUse, rangeEnd, rStart, rEnd)) return false;
-    // The daily time window applies on each booked day, so conflict
-    // requires both a date-range overlap and a time-window overlap.
-    return String(r.start_time).slice(0, 8) < String(endTime).slice(0, 8) &&
-      String(r.end_time).slice(0, 8) > String(startTime).slice(0, 8);
+  return findScheduleConflicts({
+    existingRows: rows,
+    daySchedules,
+    startDate: dateOfUse,
+    endDate: rangeEnd,
+    startTime,
+    endTime,
   });
-}
-
-function buildConflictMessage(conflicts, dateOfUse) {
-  const first = conflicts[0];
-  const statusLabel = String(first.status || 'active').toLowerCase();
-  const range = `${formatTimeLabel(first.start_time)} - ${formatTimeLabel(first.end_time)}`;
-  return `Time slot unavailable: conflicts with an existing ${statusLabel} reservation (${range}) on ${dateOfUse}.`;
 }
 
 // ===============================
@@ -205,6 +196,7 @@ router.get('/', async (req, res) => {
         timestamp AS archived_at,
         control_number,
         gym_fee_details,
+        day_schedules,
         total_fee,
         is_free,
         free_category,
@@ -255,7 +247,8 @@ router.get('/availability', async (req, res) => {
           start_time,
           end_time,
           status,
-          control_number
+          control_number,
+          day_schedules
         FROM reservations
         WHERE LOWER(TRIM(res_facility)) = LOWER(TRIM(?))
           AND date_of_use <= ?
@@ -347,6 +340,7 @@ router.get('/history/completed', async (req, res) => {
         r.is_free,
         r.free_category,
         r.free_reason,
+        r.day_schedules,
         p.amount_paid,
         p.collector_name
       FROM reservations r
@@ -418,6 +412,7 @@ router.post('/', async (req, res) => {
       end_time,
       status,
       gym_fee_details,
+      day_schedules,
       total_fee,
       is_free,
       free_category,
@@ -443,8 +438,25 @@ router.post('/', async (req, res) => {
 
     const safeDate = normalizeDate(date_of_use);
     const safeEndDate = normalizeDate(end_date_of_use) || safeDate;
-    const safeStart = normalizeTime(start_time);
-    const safeEnd = normalizeTime(end_time);
+    const dayScheduleResult = normalizeDaySchedulesInput(day_schedules, {
+      facilityIsGym: isGymnasiumFacilityName(res_facility),
+      startDate: safeDate,
+      endDate: safeEndDate
+    });
+    if (dayScheduleResult.error) {
+      return res.status(400).json({
+        success: false,
+        message: dayScheduleResult.error
+      });
+    }
+    const daySchedules = dayScheduleResult.list;
+    const hasDaySchedules = daySchedules.length > 0;
+    let safeStart = normalizeTime(start_time);
+    let safeEnd = normalizeTime(end_time);
+    if (hasDaySchedules) {
+      safeStart = normalizeTime(daySchedules[0].startTime);
+      safeEnd = normalizeTime(daySchedules[daySchedules.length - 1].endTime);
+    }
 
     if (!res_fullname || !res_facility || !safeDate || !safeStart || !safeEnd) {
       return res.status(400).json({
@@ -453,7 +465,7 @@ router.post('/', async (req, res) => {
       });
     }
 
-    if (safeStart >= safeEnd) {
+    if (!hasDaySchedules && safeStart >= safeEnd) {
       return res.status(400).json({
         success: false,
         message: 'End time must be later than start time.'
@@ -466,7 +478,8 @@ router.post('/', async (req, res) => {
         dateOfUse: safeDate,
         endDateOfUse: safeEndDate,
         startTime: safeStart,
-        endTime: safeEnd
+        endTime: safeEnd,
+        daySchedules
       });
 
       if (conflicts.length > 0) {
@@ -474,7 +487,7 @@ router.post('/', async (req, res) => {
           success: false,
           conflict: true,
           conflicts,
-          message: buildConflictMessage(conflicts, safeDate)
+          message: buildConflictMessage(conflicts)
         });
       }
     }
@@ -485,6 +498,7 @@ router.post('/', async (req, res) => {
         : typeof gym_fee_details === 'string'
           ? gym_fee_details
           : JSON.stringify(gym_fee_details);
+    const serializedDaySchedules = hasDaySchedules ? JSON.stringify(daySchedules) : null;
     const safeTotalFee = total_fee !== undefined ? (Number(total_fee) || 0) : getPayloadTotalFee(gym_fee_details);
 
     const [result] = await db.query(
@@ -501,12 +515,13 @@ router.post('/', async (req, res) => {
           end_time,
           status,
           gym_fee_details,
+          day_schedules,
           total_fee,
           is_free,
           free_category,
           free_reason
         )
-        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
       `,
       [
         res_fullname,
@@ -519,6 +534,7 @@ router.post('/', async (req, res) => {
         safeEnd,
         safeStatus,
         serializedGymFee,
+        serializedDaySchedules,
         safeTotalFee,
         free.isFree ? 1 : 0,
         free.freeCategory,
@@ -563,6 +579,7 @@ router.put('/:id', async (req, res) => {
       end_time,
       status,
       gym_fee_details,
+      day_schedules,
       total_fee,
       is_free,
       free_category,
@@ -578,7 +595,7 @@ router.put('/:id', async (req, res) => {
     }
 
     const [existingRows] = await db.query(
-      'SELECT is_free, free_category, free_reason, total_fee FROM reservations WHERE res_id = ?',
+      'SELECT is_free, free_category, free_reason, total_fee, day_schedules FROM reservations WHERE res_id = ?',
       [req.params.id]
     );
     if (!existingRows.length) {
@@ -612,8 +629,41 @@ router.put('/:id', async (req, res) => {
 
     const safeDate = normalizeDate(date_of_use);
     const safeEndDate = normalizeDate(end_date_of_use) || safeDate;
-    const safeStart = normalizeTime(start_time);
-    const safeEnd = normalizeTime(end_time);
+    const facilityIsGym = isGymnasiumFacilityName(res_facility);
+    const hasDaySchedulesUpdate = day_schedules !== undefined;
+    let daySchedules = [];
+
+    if (hasDaySchedulesUpdate) {
+      const scheduleResult = normalizeDaySchedulesInput(day_schedules, {
+        facilityIsGym,
+        startDate: safeDate,
+        endDate: safeEndDate
+      });
+      if (scheduleResult.error) {
+        return res.status(400).json({
+          success: false,
+          message: scheduleResult.error
+        });
+      }
+      daySchedules = scheduleResult.list;
+    } else if (existing.day_schedules) {
+      const existingResult = normalizeDaySchedulesInput(existing.day_schedules, {
+        facilityIsGym,
+        startDate: safeDate,
+        endDate: safeEndDate
+      });
+      if (!existingResult.error) {
+        daySchedules = existingResult.list;
+      }
+    }
+
+    const hasDaySchedules = daySchedules.length > 0;
+    let safeStart = normalizeTime(start_time);
+    let safeEnd = normalizeTime(end_time);
+    if (hasDaySchedules) {
+      safeStart = normalizeTime(daySchedules[0].startTime);
+      safeEnd = normalizeTime(daySchedules[daySchedules.length - 1].endTime);
+    }
 
     if (!res_fullname || !res_facility || !safeDate || !safeStart || !safeEnd) {
       return res.status(400).json({
@@ -622,7 +672,7 @@ router.put('/:id', async (req, res) => {
       });
     }
 
-    if (safeStart >= safeEnd) {
+    if (!hasDaySchedules && safeStart >= safeEnd) {
       return res.status(400).json({
         success: false,
         message: 'End time must be later than start time.'
@@ -636,6 +686,7 @@ router.put('/:id', async (req, res) => {
         endDateOfUse: safeEndDate,
         startTime: safeStart,
         endTime: safeEnd,
+        daySchedules,
         excludeId: req.params.id
       });
 
@@ -644,7 +695,7 @@ router.put('/:id', async (req, res) => {
           success: false,
           conflict: true,
           conflicts,
-          message: buildConflictMessage(conflicts, safeDate)
+          message: buildConflictMessage(conflicts)
         });
       }
     }
@@ -656,6 +707,9 @@ router.put('/:id', async (req, res) => {
         : typeof gym_fee_details === 'string'
           ? gym_fee_details
           : JSON.stringify(gym_fee_details);
+    const serializedDaySchedules = hasDaySchedulesUpdate && hasDaySchedules
+      ? JSON.stringify(daySchedules)
+      : null;
     const safeTotalFee = total_fee !== undefined
       ? (Number(total_fee) || 0)
       : (gym_fee_details !== undefined ? getPayloadTotalFee(gym_fee_details) : (Number(existing.total_fee) || 0));
@@ -673,6 +727,7 @@ router.put('/:id', async (req, res) => {
             end_time = ?,
             status = ?,
             gym_fee_details = IF(?, ?, gym_fee_details),
+            day_schedules = IF(?, ?, day_schedules),
             total_fee = ?,
             is_free = ?,
             free_category = ?,
@@ -691,6 +746,8 @@ router.put('/:id', async (req, res) => {
         safeStatus,
         hasGymUpdate ? 1 : 0,
         serializedGymFee,
+        hasDaySchedulesUpdate ? 1 : 0,
+        serializedDaySchedules,
         safeTotalFee,
         effectiveIsFree ? 1 : 0,
         effectiveFreeCategory,

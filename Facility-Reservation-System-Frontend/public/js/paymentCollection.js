@@ -1,6 +1,7 @@
 import { buildAddonChecklistHtml, collectSelectedAddonIds, fetchAddonCatalog, getAddonSelectionKey, loadAddonSelection, saveAddonSelection } from './addonUtils.js';
 import { closeModal, escapeHtml, openModal } from './utils.js';
-import { parseGymFeeDetails, computeGymnasiumFeeBreakdown, countReservationDays, buildGymFeeDetailsPayload } from './gymnasiumFees.js?v=20261228-8';
+import { parseGymFeeDetails, computeGymnasiumFeeBreakdown, countReservationDays, buildGymFeeDetailsPayload } from './gymnasiumFees.js?v=20261228-9';
+import { getReservationDaySchedules } from './daySchedules.js?v=20261228-9';
 
 const API_BASES = [window.API_BASE || window.location.origin];
 const PAYMENT_STORAGE_KEY = 'paymentCollectionRecords';
@@ -222,6 +223,7 @@ function buildStoredGymnasiumBreakdown(gymDetails, days, packageWaived) {
     durationMode: gymDetails.durationMode || 'whole_day',
     durationLabel: gymDetails.durationLabel || 'Whole Day (8 hrs)',
     billableHours: gymDetails.billableHours ?? null,
+    daySchedules: Array.isArray(gymDetails.daySchedules) ? gymDetails.daySchedules : null,
     packageAmount: packageWaived ? 0 : packageAmount,
     waivedPackageAmount: packageWaived ? waivedPackageAmount || packageAmount : 0,
     packageWaived,
@@ -247,6 +249,8 @@ function getGymnasiumBreakdown(reservation) {
   );
   const isFree = isReservationFree(reservation);
   const packageWaived = isFree || Boolean(gymDetails.packageWaived);
+  const daySchedules = getReservationDaySchedules(reservation);
+  const scheduleOption = daySchedules.length ? { daySchedules } : {};
   const hasRateSnapshot = Boolean(
     gymDetails.rateSnapshot &&
       typeof gymDetails.rateSnapshot === 'object' &&
@@ -261,7 +265,11 @@ function getGymnasiumBreakdown(reservation) {
     const hasWaivedDetails =
       Boolean(gymDetails.packageWaived) || Number(gymDetails.waivedPackageAmount) > 0;
     if (isFree && !hasWaivedDetails) {
-      return computeGymnasiumFeeBreakdown(gymDetails, { days, waivePackage: true });
+      return computeGymnasiumFeeBreakdown(gymDetails, {
+        days,
+        waivePackage: true,
+        ...scheduleOption,
+      });
     }
     return buildStoredGymnasiumBreakdown(gymDetails, days, packageWaived);
   }
@@ -271,6 +279,7 @@ function getGymnasiumBreakdown(reservation) {
     waivePackage: packageWaived,
     startTime: reservation?.start_time,
     endTime: reservation?.end_time,
+    ...scheduleOption,
   });
 }
 

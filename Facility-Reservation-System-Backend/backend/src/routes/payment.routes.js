@@ -102,7 +102,8 @@ SELECT
     r.status,
     r.control_number,
     r.total_fee,
-    r.gym_fee_details
+    r.gym_fee_details,
+    r.day_schedules
 FROM payments p
 LEFT JOIN reservations r
 ON r.res_id = p.res_id
@@ -157,7 +158,8 @@ SELECT
     r.status,
     r.control_number,
     r.total_fee,
-    r.gym_fee_details
+    r.gym_fee_details,
+    r.day_schedules
 
 FROM payments p
 

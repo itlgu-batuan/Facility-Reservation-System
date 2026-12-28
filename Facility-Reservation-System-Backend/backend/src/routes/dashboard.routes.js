@@ -102,6 +102,7 @@ router.get('/reports', async (req, res) => {
           r.end_time,
           r.status,
           r.total_fee,
+          r.day_schedules,
           COALESCE(r.is_free, 0) AS is_free,
           r.free_category,
           r.free_reason,
