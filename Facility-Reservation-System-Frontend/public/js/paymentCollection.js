@@ -1,6 +1,6 @@
 import { buildAddonChecklistHtml, collectSelectedAddonIds, fetchAddonCatalog, getAddonSelectionKey, loadAddonSelection, saveAddonSelection } from './addonUtils.js';
 import { closeModal, escapeHtml, openModal } from './utils.js';
-import { parseGymFeeDetails, computeGymnasiumFeeBreakdown, countReservationDays, buildGymFeeDetailsPayload } from './gymnasiumFees.js?v=20261228-6';
+import { parseGymFeeDetails, computeGymnasiumFeeBreakdown, countReservationDays, buildGymFeeDetailsPayload } from './gymnasiumFees.js?v=20261228-7';
 
 const API_BASES = [window.API_BASE || window.location.origin];
 const PAYMENT_STORAGE_KEY = 'paymentCollectionRecords';
@@ -219,6 +219,9 @@ function buildStoredGymnasiumBreakdown(gymDetails, days, packageWaived) {
     residencyLabel:
       gymDetails.residencyLabel ||
       (gymDetails.residency === 'non_resident' ? 'Non Resident' : 'Resident'),
+    durationMode: gymDetails.durationMode || 'whole_day',
+    durationLabel: gymDetails.durationLabel || 'Whole Day (8 hrs)',
+    billableHours: gymDetails.billableHours ?? null,
     packageAmount: packageWaived ? 0 : packageAmount,
     waivedPackageAmount: packageWaived ? waivedPackageAmount || packageAmount : 0,
     packageWaived,
@@ -245,12 +248,16 @@ function getGymnasiumBreakdown(reservation) {
   const isFree = isReservationFree(reservation);
   const packageWaived = isFree || Boolean(gymDetails.packageWaived);
   const hasRateSnapshot = Boolean(
-    gymDetails.rateSnapshot && typeof gymDetails.rateSnapshot === 'object'
+    gymDetails.rateSnapshot &&
+      typeof gymDetails.rateSnapshot === 'object' &&
+      gymDetails.rateSnapshot.durationRates &&
+      gymDetails.durationMode
   );
 
   if (!hasRateSnapshot) {
-    // Legacy reservations saved before rate snapshots existed keep the amounts
-    // that were quoted to them; later price changes only apply to new bookings.
+    // Legacy reservations saved before rate snapshots (or before duration rates)
+    // existed keep the amounts that were quoted to them; later price changes only
+    // apply to new bookings.
     const hasWaivedDetails =
       Boolean(gymDetails.packageWaived) || Number(gymDetails.waivedPackageAmount) > 0;
     if (isFree && !hasWaivedDetails) {
@@ -259,7 +266,12 @@ function getGymnasiumBreakdown(reservation) {
     return buildStoredGymnasiumBreakdown(gymDetails, days, packageWaived);
   }
 
-  return computeGymnasiumFeeBreakdown(gymDetails, { days, waivePackage: packageWaived });
+  return computeGymnasiumFeeBreakdown(gymDetails, {
+    days,
+    waivePackage: packageWaived,
+    startTime: reservation?.start_time,
+    endTime: reservation?.end_time,
+  });
 }
 
 function getFacilityFee(reservation) {

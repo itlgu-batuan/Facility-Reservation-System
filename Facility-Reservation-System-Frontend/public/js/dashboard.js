@@ -1,13 +1,13 @@
 import { renderOverviewCharts } from './charts.js';
 import { initFacilityAddonsPage } from './facilityAddons.js';
 import { initFacilitiesPage } from './facilities.js';
-import { loadGymFeeCatalog } from './gymnasiumFees.js?v=20261228-6';
-import { initGymnasiumHistoryPage } from './gymnasiumHistory.js?v=20261228-6';
+import { loadGymFeeCatalog } from './gymnasiumFees.js?v=20261228-7';
+import { initGymnasiumHistoryPage } from './gymnasiumHistory.js?v=20261228-7';
 import { initGymnasiumSchedulePage } from './gymnasiumSchedule.js?v=20261228-1';
 import { initGymnasiumUsersPage } from './gymnasiumUsers.js?v=20261228-3';
-import { initPaymentCollectionPage } from './paymentCollection.js?v=20261228-6';
-import { initReservationsPage } from './reservations.js?v=20261228-6';
-import { initSettingsPage } from './settings.js?v=20261228-6';
+import { initPaymentCollectionPage } from './paymentCollection.js?v=20261228-7';
+import { initReservationsPage } from './reservations.js?v=20261228-7';
+import { initSettingsPage } from './settings.js?v=20261228-7';
 import { initUsersPage } from './users.js?v=20261228-1';
 import { loadDashboardStats } from './dashboardStats.js';
 import { formatDate, escapeHtml, getStatusClass, showToast } from './utils.js';

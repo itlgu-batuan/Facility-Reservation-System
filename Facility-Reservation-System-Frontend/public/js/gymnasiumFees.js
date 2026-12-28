@@ -62,6 +62,10 @@ export const GYMNASIUM_DEFAULT_CATALOG = {
     { id: 'sound_system', label: 'Sound System', dayRate: 500, nightRate: 500 },
     { id: 'utility', label: 'Utility', dayRate: 500, nightRate: 500 },
   ],
+  durationRates: {
+    hourlyRate: 0,
+    halfDayRate: 0,
+  },
 };
 
 function cloneCatalog(catalog) {
@@ -74,6 +78,7 @@ export const GYMNASIUM_STANDARD_FEES = cloneCatalog(GYMNASIUM_DEFAULT_CATALOG.st
 export const GYMNASIUM_PACKAGES = cloneCatalog(GYMNASIUM_DEFAULT_CATALOG.packages);
 export const GYMNASIUM_ADDONS = cloneCatalog(GYMNASIUM_DEFAULT_CATALOG.addons);
 export const GYMNASIUM_PERSONNEL = cloneCatalog(GYMNASIUM_DEFAULT_CATALOG.personnel);
+export const GYMNASIUM_DURATION_RATES = cloneCatalog(GYMNASIUM_DEFAULT_CATALOG.durationRates);
 
 function toMoney(value, fallback) {
   const amount = Number(value);
@@ -133,11 +138,22 @@ export function normalizeGymFeeCatalog(raw) {
         nightRate: toMoney(item.nightRate, def.nightRate),
       };
     }),
+    durationRates: {
+      hourlyRate: toMoney(source.durationRates?.hourlyRate, defaults.durationRates.hourlyRate),
+      halfDayRate: toMoney(source.durationRates?.halfDayRate, defaults.durationRates.halfDayRate),
+    },
   };
 }
 
 function replaceItems(target, items) {
   target.splice(0, target.length, ...items.map((item) => ({ ...item })));
+}
+
+function replaceObject(target, source) {
+  Object.keys(target).forEach((key) => {
+    delete target[key];
+  });
+  Object.assign(target, source);
 }
 
 export function applyGymFeeCatalog(raw) {
@@ -146,6 +162,7 @@ export function applyGymFeeCatalog(raw) {
   replaceItems(GYMNASIUM_STANDARD_FEES, catalog.standardFees);
   replaceItems(GYMNASIUM_ADDONS, catalog.addons);
   replaceItems(GYMNASIUM_PERSONNEL, catalog.personnel);
+  replaceObject(GYMNASIUM_DURATION_RATES, catalog.durationRates);
   return catalog;
 }
 
@@ -155,6 +172,7 @@ export function getGymFeeCatalog() {
     standardFees: GYMNASIUM_STANDARD_FEES,
     addons: GYMNASIUM_ADDONS,
     personnel: GYMNASIUM_PERSONNEL,
+    durationRates: GYMNASIUM_DURATION_RATES,
   });
 }
 
@@ -262,6 +280,7 @@ export function createDefaultGymFeeConfig() {
   return {
     residency: 'resident',
     packageId: 'pkg_1_1',
+    durationMode: 'whole_day',
     standardFees: ['mayors_permit', 'police_cert', 'garbage_deposit'],
     addons: [],
     isWeekend: false,
@@ -269,6 +288,39 @@ export function createDefaultGymFeeConfig() {
     isNightOvertime: false,
     operators: {},
   };
+}
+
+const DURATION_MODES = ['whole_day', 'half_day', 'by_hour'];
+
+function parseTimeToSeconds(value) {
+  const parts = String(value ?? '').trim().split(':').map(Number);
+  if (parts.length < 2 || parts.some((part) => !Number.isFinite(part))) return null;
+  return parts[0] * 3600 + parts[1] * 60 + (parts[2] || 0);
+}
+
+export function calculateBillableHours(startTime, endTime) {
+  const start = parseTimeToSeconds(startTime);
+  const end = parseTimeToSeconds(endTime);
+  if (start === null || end === null) return 1;
+  let diff = end - start;
+  if (diff <= 0) diff += 24 * 3600;
+  const hours = Math.ceil(diff / 3600);
+  return Math.min(Math.max(hours, 1), 8);
+}
+
+function resolveBillableHours(options, safe) {
+  const startTime = options.startTime ?? safe.startTime ?? safe.start_time;
+  const endTime = options.endTime ?? safe.endTime ?? safe.end_time;
+  if (startTime && endTime) return calculateBillableHours(startTime, endTime);
+  const saved = Number(safe.billableHours);
+  if (Number.isFinite(saved) && saved > 0) return Math.min(Math.max(Math.round(saved), 1), 8);
+  return 1;
+}
+
+function durationLabelFor(mode, hours) {
+  if (mode === 'half_day') return 'Half Day (4 hrs)';
+  if (mode === 'by_hour') return `By Hour (${hours} ${hours === 1 ? 'hour' : 'hours'})`;
+  return 'Whole Day (8 hrs)';
 }
 
 export function parseGymFeeDetails(raw) {
@@ -311,6 +363,9 @@ export function buildGymFeeDetailsPayload(breakdown) {
     standardTotal: breakdown.standardTotal,
     addonTotal: breakdown.addonTotal,
     operatorsTotal: breakdown.operatorsTotal,
+    durationMode: breakdown.durationMode,
+    durationLabel: breakdown.durationLabel,
+    billableHours: breakdown.billableHours ?? null,
     lineItems: breakdown.lineItems,
     rateSnapshot: breakdown.rateSnapshot,
     totalFee: breakdown.totalFee,
@@ -329,6 +384,7 @@ function resolveGymFeeCatalog(options, safe) {
     standardFees: GYMNASIUM_STANDARD_FEES,
     addons: GYMNASIUM_ADDONS,
     personnel: GYMNASIUM_PERSONNEL,
+    durationRates: GYMNASIUM_DURATION_RATES,
   });
 }
 
@@ -361,9 +417,24 @@ export function computeGymnasiumFeeBreakdown(config, options = {}) {
   const catalog = resolveGymFeeCatalog(options, safe);
   const residency = safe.residency === 'non_resident' ? 'non_resident' : 'resident';
   const pkg = catalog.packages.find((p) => p.id === safe.packageId) || catalog.packages[0];
-  const originalPackageAmount = residency === 'non_resident' ? pkg.nonResidentRate : pkg.residentRate;
+  const durationMode = DURATION_MODES.includes(safe.durationMode) ? safe.durationMode : 'whole_day';
+  const billableHours = durationMode === 'by_hour' ? resolveBillableHours(options, safe) : null;
+
+  // Every package rate covers one whole day (8 hours). Half Day and By Hour
+  // replace the package rate for each reservation day.
+  let dailyBaseAmount;
+  if (durationMode === 'half_day') {
+    dailyBaseAmount = catalog.durationRates.halfDayRate;
+  } else if (durationMode === 'by_hour') {
+    dailyBaseAmount = catalog.durationRates.hourlyRate * billableHours;
+  } else {
+    dailyBaseAmount = residency === 'non_resident' ? pkg.nonResidentRate : pkg.residentRate;
+  }
+
+  const originalPackageAmount = Math.round(dailyBaseAmount * days * 100) / 100;
   const packageWaived = Boolean(options.waivePackage ?? safe.packageWaived ?? safe.isFreePackage ?? safe.is_free);
   const packageAmount = packageWaived ? 0 : originalPackageAmount;
+  const durationLabel = durationLabelFor(durationMode, billableHours);
 
   const standardLines = catalog.standardFees
     .filter((f) => safe.standardFees.includes(f.id))
@@ -399,11 +470,11 @@ export function computeGymnasiumFeeBreakdown(config, options = {}) {
 
   const totalFee = packageAmount + standardTotal + addonTotal + operatorsTotal;
 
+  const packageLineLabel = `${pkg.name} (${residency === 'non_resident' ? 'Non Resident' : 'Resident'}) — ${durationLabel} × ${days} ${days === 1 ? 'day' : 'days'}`;
+
   const lineItems = [
     {
-      label: packageWaived
-        ? `${pkg.name} (${residency === 'non_resident' ? 'Non Resident' : 'Resident'}) — FREE`
-        : `${pkg.name} (${residency === 'non_resident' ? 'Non Resident' : 'Resident'})`,
+      label: packageWaived ? `${packageLineLabel} — FREE` : packageLineLabel,
       amount: packageAmount,
     },
     ...standardLines,
@@ -412,9 +483,13 @@ export function computeGymnasiumFeeBreakdown(config, options = {}) {
   ];
 
   return {
-    config: { ...safe, residency, packageId: pkg.id, days, packageWaived },
+    config: { ...safe, residency, packageId: pkg.id, days, packageWaived, durationMode },
     package: pkg,
     residencyLabel: residency === 'non_resident' ? 'Non Resident' : 'Resident',
+    durationMode,
+    durationLabel,
+    billableHours,
+    dailyBaseAmount: Math.round(dailyBaseAmount * 100) / 100,
     packageAmount,
     waivedPackageAmount: packageWaived ? originalPackageAmount : 0,
     packageWaived,

@@ -1,10 +1,12 @@
 import { buildAddonChecklistHtml, collectSelectedAddonIds, fetchAddonCatalog, getAddonSelectionKey, loadAddonSelection, saveAddonSelection } from './addonUtils.js';
 import {
   GYMNASIUM_ADDONS,
+  GYMNASIUM_DURATION_RATES,
   GYMNASIUM_PACKAGES,
   GYMNASIUM_PERSONNEL,
   GYMNASIUM_STANDARD_FEES,
   buildGymFeeDetailsPayload,
+  calculateBillableHours,
   computeGymnasiumFeeBreakdown,
   countReservationDays,
   createDefaultGymFeeConfig,
@@ -12,7 +14,7 @@ import {
   formatPeso,
   isGymnasiumFacility,
   parseGymFeeDetails,
-} from './gymnasiumFees.js?v=20261228-6';
+} from './gymnasiumFees.js?v=20261228-7';
 import { escapeHtml, getStatusClass, formatDateOnly, showToast } from './utils.js';
 
 const API_BASE = window.API_BASE || window.location.origin;
@@ -220,7 +222,14 @@ function renderGymnasiumFeeSection() {
 
   const packageFree = isFreeChecked();
   const days = getSelectedReservationDays();
-  const breakdown = computeGymnasiumFeeBreakdown(reservationState.gymConfig, { days, waivePackage: packageFree });
+  const startTime = document.getElementById('newResStart')?.value || '';
+  const endTime = document.getElementById('newResEnd')?.value || '';
+  const breakdown = computeGymnasiumFeeBreakdown(reservationState.gymConfig, {
+    days,
+    waivePackage: packageFree,
+    startTime,
+    endTime,
+  });
   const cfg = breakdown.config;
 
   if (!canApplyFee) {
@@ -268,6 +277,67 @@ function renderGymnasiumFeeSection() {
       </label>
     `;
   }).join('');
+
+  const selectedPkg = GYMNASIUM_PACKAGES.find((p) => p.id === cfg.packageId) || GYMNASIUM_PACKAGES[0];
+  const selectedPackageRate = !selectedPkg
+    ? 0
+    : cfg.residency === 'non_resident'
+      ? selectedPkg.nonResidentRate
+      : selectedPkg.residentRate;
+  const hourlyPreviewHours = calculateBillableHours(startTime, endTime);
+  const durationOptions = [
+    {
+      value: 'whole_day',
+      label: 'Whole Day',
+      dailyRate: selectedPackageRate,
+      hint: 'Up to 8 hours per day · package rate',
+    },
+    {
+      value: 'half_day',
+      label: 'Half Day',
+      dailyRate: GYMNASIUM_DURATION_RATES.halfDayRate,
+      hint: 'Up to 4 hours per day · flat rate',
+    },
+    {
+      value: 'by_hour',
+      label: 'By Hour',
+      dailyRate: GYMNASIUM_DURATION_RATES.hourlyRate * hourlyPreviewHours,
+      hint: `${escapeHtml(formatPeso(GYMNASIUM_DURATION_RATES.hourlyRate))}/hr × ${hourlyPreviewHours} ${hourlyPreviewHours === 1 ? 'hour' : 'hours'} per day`,
+    },
+  ];
+
+  const durationHtml = durationOptions
+    .map((option) => {
+      const selected = cfg.durationMode === option.value;
+      const dailyText = packageFree ? 'FREE' : formatPeso(option.dailyRate);
+      const multiDayNote = days > 1 && !packageFree
+        ? `<p class="mt-0.5 text-[10px] font-semibold text-slate-500">× ${days} days = ${escapeHtml(formatPeso(option.dailyRate * days))}</p>`
+        : '';
+      return `
+        <label class="flex cursor-pointer items-start gap-2 rounded-xl border px-3 py-2 transition ${
+          selected
+            ? 'border-blue-500 bg-blue-50/70 ring-2 ring-blue-100'
+            : 'border-slate-200 bg-white hover:border-slate-300'
+        }">
+          <input
+            type="radio"
+            name="gymDuration"
+            value="${option.value}"
+            ${selected ? 'checked' : ''}
+            class="gym-duration-radio mt-0.5 h-4 w-4 text-blue-600 focus:ring-blue-500"
+          >
+          <div class="min-w-0 flex-1">
+            <div class="flex items-center justify-between gap-2">
+              <span class="text-xs font-extrabold text-slate-900">${option.label}</span>
+              <span class="text-xs font-bold ${packageFree ? 'text-emerald-700' : 'text-blue-700'}">${escapeHtml(dailyText)}${packageFree ? '' : '<span class="text-[10px] font-semibold text-slate-500">/day</span>'}</span>
+            </div>
+            <p class="mt-0.5 text-[10px] leading-snug font-medium text-slate-500">${option.hint}</p>
+            ${multiDayNote}
+          </div>
+        </label>
+      `;
+    })
+    .join('');
 
   const standardFeesHtml = GYMNASIUM_STANDARD_FEES.map((fee) => {
     const checked = cfg.standardFees.includes(fee.id);
@@ -382,8 +452,15 @@ function renderGymnasiumFeeSection() {
 
       <!-- Packages -->
       <div>
-        <p class="mb-1.5 text-[11px] font-bold uppercase tracking-wide text-slate-500">4. Gym Rental Package</p>
+        <p class="mb-1.5 text-[11px] font-bold uppercase tracking-wide text-slate-500">4. Gym Rental Package <span class="font-semibold normal-case tracking-normal text-slate-400">(Whole Day rates · up to 8 hrs)</span></p>
         <div class="grid grid-cols-1 gap-2 sm:grid-cols-2">${packagesHtml}</div>
+      </div>
+
+      <!-- Duration & Billing Option -->
+      <div>
+        <p class="mb-1.5 text-[11px] font-bold uppercase tracking-wide text-slate-500">Duration &amp; Billing Option</p>
+        <div class="grid grid-cols-1 gap-2 sm:grid-cols-3">${durationHtml}</div>
+        <p class="mt-1.5 text-[10px] font-medium text-slate-500">Only the selected option is charged for each reservation day${days > 1 ? ` (${days} days selected)` : ''}. Choose the package above to apply its Whole Day rate.</p>
       </div>
 
       <!-- Standard Fees -->
@@ -402,7 +479,7 @@ function renderGymnasiumFeeSection() {
       <div class="rounded-xl border border-slate-200 bg-white p-3">
         <div class="mb-2">
           <p class="text-[11px] font-bold uppercase tracking-wide text-slate-700">5. Caretaker / Operators Fee</p>
-          <p class="text-[11px] text-slate-500">Applies per day or night only during weekends, holidays, and Night Overtime.</p>
+          <p class="text-[11px] text-slate-500">Applies per day or night only during weekends, holidays, and Night Overtime (6:00 PM–11:59 PM is auto-flagged).</p>
         </div>
 
         <div class="mb-3 flex flex-wrap gap-3 rounded-lg bg-slate-50 px-3 py-2 text-xs">
@@ -492,6 +569,12 @@ function bindGymnasiumSectionEvents() {
 
     if (target.classList.contains('gym-pkg-radio')) {
       reservationState.gymConfig.packageId = target.value;
+      renderGymnasiumFeeSection();
+      return;
+    }
+
+    if (target.classList.contains('gym-duration-radio')) {
+      reservationState.gymConfig.durationMode = target.value;
       renderGymnasiumFeeSection();
       return;
     }
@@ -880,6 +963,8 @@ async function saveReservation() {
   const facility = document.getElementById('newResFacility').value;
   const startDate = document.getElementById('newResDate').value;
   const endDate = document.getElementById('newResEndDate')?.value || startDate;
+  const startTimeValue = document.getElementById('newResStart').value;
+  const endTimeValue = document.getElementById('newResEnd').value;
   const isFree = isFreeChecked() && isGymnasiumFacility(facility);
   const freeCategory = isFree ? (document.getElementById('newResFreeCategory')?.value || '').trim() : null;
   const freeReason = isFree ? (document.getElementById('newResFreeReason')?.value || '').trim() : null;
@@ -903,7 +988,12 @@ async function saveReservation() {
 
   if (isGymnasiumFacility(facility)) {
     const days = countReservationDays(startDate, endDate);
-    const breakdown = computeGymnasiumFeeBreakdown(reservationState.gymConfig, { days, waivePackage: isFree });
+    const breakdown = computeGymnasiumFeeBreakdown(reservationState.gymConfig, {
+      days,
+      waivePackage: isFree,
+      startTime: startTimeValue,
+      endTime: endTimeValue,
+    });
 
     if (isSuperAdmin()) {
       reservation.gym_fee_details = buildGymFeeDetailsPayload(breakdown);
