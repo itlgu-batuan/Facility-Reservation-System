@@ -12,7 +12,7 @@ import {
   formatPeso,
   isGymnasiumFacility,
   parseGymFeeDetails,
-} from './gymnasiumFees.js?v=20261228-9';
+} from './gymnasiumFees.js?v=20261228-10';
 import {
   buildDateRangeList,
   formatScheduleDate,
@@ -25,7 +25,7 @@ import {
   hasVaryingDayTimes,
   isDurationMode,
   normalizeScheduleTime,
-} from './daySchedules.js?v=20261228-9';
+} from './daySchedules.js?v=20261228-10';
 import { escapeHtml, getStatusClass, formatDateOnly, showToast } from './utils.js';
 
 const API_BASE = window.API_BASE || window.location.origin;
@@ -330,8 +330,7 @@ function renderDailyScheduleSection() {
     return;
   }
 
-  const dateCols = canPickDuration ? 'sm:col-span-4' : isGym ? 'sm:col-span-6' : 'sm:col-span-4';
-  const timeCols = canPickDuration ? 'sm:col-span-3' : isGym ? 'sm:col-span-3' : 'sm:col-span-4';
+  const rowClass = canPickDuration ? 'has-billing' : '';
   const billingHint = isGym
     ? canPickDuration
       ? ' Each gymnasium row can use its own Duration & Billing Option.'
@@ -345,7 +344,7 @@ function renderDailyScheduleSection() {
         : '';
       const durationHtml = canPickDuration
         ? `
-          <div class="sm:col-span-2">
+          <div>
             <label class="mb-1 block text-[10px] font-bold uppercase tracking-wide text-slate-400" for="dayDuration${index}">Billing</label>
             <select id="dayDuration${index}" data-day-duration="${index}" class="w-full rounded-lg border border-slate-200 bg-white px-2.5 py-2 text-xs outline-none transition focus:border-blue-500 focus:ring-2 focus:ring-blue-100">
               ${DURATION_MODE_OPTIONS.map(
@@ -357,17 +356,17 @@ function renderDailyScheduleSection() {
         : '';
 
       return `
-        <div class="grid grid-cols-1 gap-2 rounded-xl border border-slate-200 bg-white p-3 sm:grid-cols-12 sm:items-end" data-day-row="${index}">
-          <div class="${dateCols}">
+        <div class="daily-schedule-row ${rowClass} rounded-xl border border-slate-200 bg-white p-3" data-day-row="${index}">
+          <div>
             <p class="text-[10px] font-bold uppercase tracking-wide text-slate-400">Day ${index + 1}</p>
             <p class="mt-0.5 text-xs font-bold text-slate-800">${escapeHtml(formatScheduleDate(day.date))}</p>
             ${feeHtml}
           </div>
-          <div class="${timeCols}">
+          <div>
             <label class="mb-1 block text-[10px] font-bold uppercase tracking-wide text-slate-400" for="dayStart${index}">Start</label>
             <input id="dayStart${index}" type="time" data-day-start="${index}" value="${escapeHtml(day.startTime)}" class="w-full rounded-lg border border-slate-200 bg-white px-2.5 py-2 text-xs outline-none transition focus:border-blue-500 focus:ring-2 focus:ring-blue-100">
           </div>
-          <div class="${timeCols}">
+          <div>
             <label class="mb-1 block text-[10px] font-bold uppercase tracking-wide text-slate-400" for="dayEnd${index}">End</label>
             <input id="dayEnd${index}" type="time" data-day-end="${index}" value="${escapeHtml(day.endTime)}" class="w-full rounded-lg border border-slate-200 bg-white px-2.5 py-2 text-xs outline-none transition focus:border-blue-500 focus:ring-2 focus:ring-blue-100">
           </div>

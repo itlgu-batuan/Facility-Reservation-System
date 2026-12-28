@@ -755,6 +755,40 @@ html[data-theme="dark"] input[type="month"]::-webkit-calendar-picker-indicator {
   height: 1.5rem;
   cursor: pointer;
 }
+/* Per-day schedule rows: use a custom grid so the time fields get enough
+   width for the full time (including AM/PM) alongside date and billing. */
+.daily-schedule-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 0.5rem;
+  align-items: end;
+}
+.daily-schedule-row > * {
+  min-width: 0;
+}
+@media (min-width: 768px) {
+  .daily-schedule-row {
+    grid-template-columns: minmax(0, 1.15fr) minmax(0, 1.65fr) minmax(0, 1.65fr);
+  }
+  .daily-schedule-row.has-billing {
+    grid-template-columns: minmax(0, 1.15fr) minmax(0, 1.55fr) minmax(0, 1.55fr) minmax(0, 1.05fr);
+  }
+}
+/* Per-day schedule rows are narrower than full-width time fields, so use a
+   compact icon/hit area and tighter padding to keep the full time visible. */
+#dailyScheduleSection input[type="time"] {
+  padding-left: 0.65rem;
+  padding-right: 0.55rem;
+}
+html[data-theme="dark"] #dailyScheduleSection input[type="time"] {
+  background-position: right 0.45rem center !important;
+  background-size: 0.85rem !important;
+  padding-right: 1.65rem !important;
+}
+html[data-theme="dark"] #dailyScheduleSection input[type="time"]::-webkit-calendar-picker-indicator {
+  width: 1.65rem;
+  height: 1.25rem;
+}
 
 /* =========================================================
    MOTION v3 — progress bar, skeleton loading, shine, reveal
