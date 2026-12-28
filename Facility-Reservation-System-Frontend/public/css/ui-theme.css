@@ -688,6 +688,35 @@ html[data-theme="dark"] #gymnasiumFeeSection .text-slate-500 {
   color: #a8bad2 !important;
 }
 
+/* Free Gym Rental Package panel (dark): bg-emerald-50/70 is an opacity
+   variant so the .bg-emerald-50 remap never matched it, and the emerald
+   border stayed pastel — leaving light text washed out on a light card. */
+html[data-theme="dark"] #newResFreePackageSection {
+  background-color: rgba(16, 185, 129, 0.1) !important;
+  border-color: rgba(52, 211, 153, 0.35) !important;
+}
+html[data-theme="dark"] [class~="bg-emerald-50/70"] {
+  background-color: rgba(16, 185, 129, 0.1) !important;
+}
+html[data-theme="dark"] .border-emerald-200 {
+  border-color: rgba(52, 211, 153, 0.35) !important;
+}
+html[data-theme="dark"] .border-rose-200 {
+  border-color: rgba(251, 113, 133, 0.35) !important;
+}
+html[data-theme="dark"] .border-amber-200 {
+  border-color: rgba(251, 191, 36, 0.35) !important;
+}
+html[data-theme="dark"] .text-emerald-800 {
+  color: #6ee7b7 !important;
+}
+html[data-theme="dark"] .text-rose-800 {
+  color: #fda4af !important;
+}
+html[data-theme="dark"] .text-amber-900 {
+  color: #fcd34d !important;
+}
+
 /* Native date/time picker icons: follow the theme so the calendar and
    clock indicators stay visible on dark inputs */
 html[data-theme="light"] {
