@@ -31,10 +31,6 @@ const DEFAULT_GYM_FEE_CATALOG = {
     { id: 'sound_system', label: 'Sound System', dayRate: 500, nightRate: 500 },
     { id: 'utility', label: 'Utility', dayRate: 500, nightRate: 500 },
   ],
-  durationRates: {
-    hourlyRate: 0,
-    halfDayRate: 0,
-  },
 };
 
 function defaultCatalog() {
@@ -110,26 +106,8 @@ function buildCatalog(raw) {
     };
   });
 
-  const durationSource = source.durationRates && typeof source.durationRates === 'object'
-    ? source.durationRates
-    : {};
-  const durationRates = {
-    hourlyRate: parseAmount(
-      durationSource.hourlyRate,
-      DEFAULT_GYM_FEE_CATALOG.durationRates.hourlyRate,
-      'By Hour rate',
-      errors
-    ),
-    halfDayRate: parseAmount(
-      durationSource.halfDayRate,
-      DEFAULT_GYM_FEE_CATALOG.durationRates.halfDayRate,
-      'Half Day rate',
-      errors
-    ),
-  };
-
   if (errors.length) return { error: errors[0] };
-  return { catalog: { packages, standardFees, addons, personnel, durationRates } };
+  return { catalog: { packages, standardFees, addons, personnel } };
 }
 
 // ===============================

@@ -1,6 +1,6 @@
 import { buildAddonChecklistHtml, collectSelectedAddonIds, fetchAddonCatalog, getAddonSelectionKey, loadAddonSelection, saveAddonSelection } from './addonUtils.js';
 import { closeModal, escapeHtml, openModal } from './utils.js';
-import { parseGymFeeDetails, computeGymnasiumFeeBreakdown, countReservationDays, buildGymFeeDetailsPayload } from './gymnasiumFees.js?v=20261228-7';
+import { parseGymFeeDetails, computeGymnasiumFeeBreakdown, countReservationDays, buildGymFeeDetailsPayload } from './gymnasiumFees.js?v=20261228-8';
 
 const API_BASES = [window.API_BASE || window.location.origin];
 const PAYMENT_STORAGE_KEY = 'paymentCollectionRecords';
@@ -250,14 +250,14 @@ function getGymnasiumBreakdown(reservation) {
   const hasRateSnapshot = Boolean(
     gymDetails.rateSnapshot &&
       typeof gymDetails.rateSnapshot === 'object' &&
-      gymDetails.rateSnapshot.durationRates &&
+      !gymDetails.rateSnapshot.durationRates &&
       gymDetails.durationMode
   );
 
   if (!hasRateSnapshot) {
-    // Legacy reservations saved before rate snapshots (or before duration rates)
-    // existed keep the amounts that were quoted to them; later price changes only
-    // apply to new bookings.
+    // Legacy reservations saved before rate snapshots existed, or saved with the
+    // old flat duration rates, keep the amounts that were quoted to them; later
+    // price changes only apply to new bookings.
     const hasWaivedDetails =
       Boolean(gymDetails.packageWaived) || Number(gymDetails.waivedPackageAmount) > 0;
     if (isFree && !hasWaivedDetails) {

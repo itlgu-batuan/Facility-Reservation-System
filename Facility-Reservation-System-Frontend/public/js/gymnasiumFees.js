@@ -62,10 +62,6 @@ export const GYMNASIUM_DEFAULT_CATALOG = {
     { id: 'sound_system', label: 'Sound System', dayRate: 500, nightRate: 500 },
     { id: 'utility', label: 'Utility', dayRate: 500, nightRate: 500 },
   ],
-  durationRates: {
-    hourlyRate: 0,
-    halfDayRate: 0,
-  },
 };
 
 function cloneCatalog(catalog) {
@@ -78,7 +74,6 @@ export const GYMNASIUM_STANDARD_FEES = cloneCatalog(GYMNASIUM_DEFAULT_CATALOG.st
 export const GYMNASIUM_PACKAGES = cloneCatalog(GYMNASIUM_DEFAULT_CATALOG.packages);
 export const GYMNASIUM_ADDONS = cloneCatalog(GYMNASIUM_DEFAULT_CATALOG.addons);
 export const GYMNASIUM_PERSONNEL = cloneCatalog(GYMNASIUM_DEFAULT_CATALOG.personnel);
-export const GYMNASIUM_DURATION_RATES = cloneCatalog(GYMNASIUM_DEFAULT_CATALOG.durationRates);
 
 function toMoney(value, fallback) {
   const amount = Number(value);
@@ -138,22 +133,11 @@ export function normalizeGymFeeCatalog(raw) {
         nightRate: toMoney(item.nightRate, def.nightRate),
       };
     }),
-    durationRates: {
-      hourlyRate: toMoney(source.durationRates?.hourlyRate, defaults.durationRates.hourlyRate),
-      halfDayRate: toMoney(source.durationRates?.halfDayRate, defaults.durationRates.halfDayRate),
-    },
   };
 }
 
 function replaceItems(target, items) {
   target.splice(0, target.length, ...items.map((item) => ({ ...item })));
-}
-
-function replaceObject(target, source) {
-  Object.keys(target).forEach((key) => {
-    delete target[key];
-  });
-  Object.assign(target, source);
 }
 
 export function applyGymFeeCatalog(raw) {
@@ -162,7 +146,6 @@ export function applyGymFeeCatalog(raw) {
   replaceItems(GYMNASIUM_STANDARD_FEES, catalog.standardFees);
   replaceItems(GYMNASIUM_ADDONS, catalog.addons);
   replaceItems(GYMNASIUM_PERSONNEL, catalog.personnel);
-  replaceObject(GYMNASIUM_DURATION_RATES, catalog.durationRates);
   return catalog;
 }
 
@@ -172,7 +155,6 @@ export function getGymFeeCatalog() {
     standardFees: GYMNASIUM_STANDARD_FEES,
     addons: GYMNASIUM_ADDONS,
     personnel: GYMNASIUM_PERSONNEL,
-    durationRates: GYMNASIUM_DURATION_RATES,
   });
 }
 
@@ -384,7 +366,6 @@ function resolveGymFeeCatalog(options, safe) {
     standardFees: GYMNASIUM_STANDARD_FEES,
     addons: GYMNASIUM_ADDONS,
     personnel: GYMNASIUM_PERSONNEL,
-    durationRates: GYMNASIUM_DURATION_RATES,
   });
 }
 
@@ -419,17 +400,20 @@ export function computeGymnasiumFeeBreakdown(config, options = {}) {
   const pkg = catalog.packages.find((p) => p.id === safe.packageId) || catalog.packages[0];
   const durationMode = DURATION_MODES.includes(safe.durationMode) ? safe.durationMode : 'whole_day';
   const billableHours = durationMode === 'by_hour' ? resolveBillableHours(options, safe) : null;
+  const packageRate = residency === 'non_resident' ? pkg.nonResidentRate : pkg.residentRate;
 
-  // Every package rate covers one whole day (8 hours). Half Day and By Hour
-  // replace the package rate for each reservation day.
+  // Every package rate covers one whole day (8 hours). Half Day is half of
+  // the package rate; By Hour is the package rate divided by 8 hours, times
+  // the billed hours, for each reservation day.
   let dailyBaseAmount;
   if (durationMode === 'half_day') {
-    dailyBaseAmount = catalog.durationRates.halfDayRate;
+    dailyBaseAmount = packageRate / 2;
   } else if (durationMode === 'by_hour') {
-    dailyBaseAmount = catalog.durationRates.hourlyRate * billableHours;
+    dailyBaseAmount = (packageRate / 8) * billableHours;
   } else {
-    dailyBaseAmount = residency === 'non_resident' ? pkg.nonResidentRate : pkg.residentRate;
+    dailyBaseAmount = packageRate;
   }
+  dailyBaseAmount = Math.round(dailyBaseAmount * 100) / 100;
 
   const originalPackageAmount = Math.round(dailyBaseAmount * days * 100) / 100;
   const packageWaived = Boolean(options.waivePackage ?? safe.packageWaived ?? safe.isFreePackage ?? safe.is_free);

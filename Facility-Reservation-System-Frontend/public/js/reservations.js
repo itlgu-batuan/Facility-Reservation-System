@@ -1,7 +1,6 @@
 import { buildAddonChecklistHtml, collectSelectedAddonIds, fetchAddonCatalog, getAddonSelectionKey, loadAddonSelection, saveAddonSelection } from './addonUtils.js';
 import {
   GYMNASIUM_ADDONS,
-  GYMNASIUM_DURATION_RATES,
   GYMNASIUM_PACKAGES,
   GYMNASIUM_PERSONNEL,
   GYMNASIUM_STANDARD_FEES,
@@ -14,7 +13,7 @@ import {
   formatPeso,
   isGymnasiumFacility,
   parseGymFeeDetails,
-} from './gymnasiumFees.js?v=20261228-7';
+} from './gymnasiumFees.js?v=20261228-8';
 import { escapeHtml, getStatusClass, formatDateOnly, showToast } from './utils.js';
 
 const API_BASE = window.API_BASE || window.location.origin;
@@ -285,6 +284,7 @@ function renderGymnasiumFeeSection() {
       ? selectedPkg.nonResidentRate
       : selectedPkg.residentRate;
   const hourlyPreviewHours = calculateBillableHours(startTime, endTime);
+  const hourlyPreviewRate = selectedPackageRate / 8;
   const durationOptions = [
     {
       value: 'whole_day',
@@ -295,14 +295,14 @@ function renderGymnasiumFeeSection() {
     {
       value: 'half_day',
       label: 'Half Day',
-      dailyRate: GYMNASIUM_DURATION_RATES.halfDayRate,
-      hint: 'Up to 4 hours per day · flat rate',
+      dailyRate: selectedPackageRate / 2,
+      hint: 'Up to 4 hours per day · ½ of package rate',
     },
     {
       value: 'by_hour',
       label: 'By Hour',
-      dailyRate: GYMNASIUM_DURATION_RATES.hourlyRate * hourlyPreviewHours,
-      hint: `${escapeHtml(formatPeso(GYMNASIUM_DURATION_RATES.hourlyRate))}/hr × ${hourlyPreviewHours} ${hourlyPreviewHours === 1 ? 'hour' : 'hours'} per day`,
+      dailyRate: hourlyPreviewRate * hourlyPreviewHours,
+      hint: `${escapeHtml(formatPeso(hourlyPreviewRate))}/hr (package rate ÷ 8 hrs) × ${hourlyPreviewHours} ${hourlyPreviewHours === 1 ? 'hour' : 'hours'} per day`,
     },
   ];
 
@@ -452,7 +452,7 @@ function renderGymnasiumFeeSection() {
 
       <!-- Packages -->
       <div>
-        <p class="mb-1.5 text-[11px] font-bold uppercase tracking-wide text-slate-500">4. Gym Rental Package <span class="font-semibold normal-case tracking-normal text-slate-400">(Whole Day rates · up to 8 hrs)</span></p>
+        <p class="mb-1.5 text-[11px] font-bold uppercase tracking-wide text-slate-500">4. Gym Rental Package <span class="font-semibold normal-case tracking-normal text-slate-400">(base rate for 8 hrs)</span></p>
         <div class="grid grid-cols-1 gap-2 sm:grid-cols-2">${packagesHtml}</div>
       </div>
 
@@ -460,7 +460,7 @@ function renderGymnasiumFeeSection() {
       <div>
         <p class="mb-1.5 text-[11px] font-bold uppercase tracking-wide text-slate-500">Duration &amp; Billing Option</p>
         <div class="grid grid-cols-1 gap-2 sm:grid-cols-3">${durationHtml}</div>
-        <p class="mt-1.5 text-[10px] font-medium text-slate-500">Only the selected option is charged for each reservation day${days > 1 ? ` (${days} days selected)` : ''}. Choose the package above to apply its Whole Day rate.</p>
+        <p class="mt-1.5 text-[10px] font-medium text-slate-500">Only the selected option is charged for each reservation day${days > 1 ? ` (${days} days selected)` : ''}. Whole Day uses the package rate; Half Day is ½ of the package rate; By Hour is the package rate ÷ 8 hrs × billed hours.</p>
       </div>
 
       <!-- Standard Fees -->

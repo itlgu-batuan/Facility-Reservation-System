@@ -3,7 +3,7 @@ import {
   getGymFeeCatalog,
   getGymFeeSettingsUpdatedAt,
   saveGymFeeCatalog,
-} from './gymnasiumFees.js?v=20261228-7';
+} from './gymnasiumFees.js?v=20261228-8';
 import { escapeHtml, showToast } from './utils.js';
 
 const settingsState = {
@@ -86,42 +86,6 @@ function renderPackagesSection(packages) {
   return sectionCard(
     'Gymnasium Rental Packages',
     'Rental package names, inclusions, and resident / non-resident rates.',
-    body
-  );
-}
-
-function renderDurationRatesSection(rates) {
-  const body = `
-    <div class="overflow-x-auto">
-      <table class="w-full min-w-[560px] text-left">
-        ${tableHead([
-          { label: 'Billing Option', className: 'pb-2 pr-3' },
-          { label: 'How It Is Charged', className: 'pb-2 pr-3' },
-          { label: 'Rate (₱)', className: 'pb-2 text-right w-[20%]' },
-        ])}
-        <tbody>
-          <tr class="border-t border-slate-200/80 align-middle">
-            <td class="py-2.5 pr-3 text-sm font-semibold text-slate-700">Half Day</td>
-            <td class="py-2.5 pr-3 text-xs font-medium text-slate-500">Flat rate per reservation day (up to 4 hours)</td>
-            <td class="py-2.5">
-              ${numberField({ group: 'durationRates', id: 'halfDayRate', field: 'halfDayRate', value: rates.halfDayRate, label: 'Half Day rate' })}
-            </td>
-          </tr>
-          <tr class="border-t border-slate-200/80 align-middle">
-            <td class="py-2.5 pr-3 text-sm font-semibold text-slate-700">By Hour</td>
-            <td class="py-2.5 pr-3 text-xs font-medium text-slate-500">Rate per hour per reservation day (hours rounded up, max 8 hrs)</td>
-            <td class="py-2.5">
-              ${numberField({ group: 'durationRates', id: 'hourlyRate', field: 'hourlyRate', value: rates.hourlyRate, label: 'By Hour rate' })}
-            </td>
-          </tr>
-        </tbody>
-      </table>
-    </div>
-    <p class="mt-3 text-[11px] font-medium text-slate-500">Whole Day (up to 8 hours) uses the selected package rate above. Half Day and By Hour replace the package rate for each reservation day.</p>
-  `;
-  return sectionCard(
-    'Duration Rates',
-    'Rates for Half Day and By Hour reservations. Set to 0 to bill these options at ₱0.',
     body
   );
 }
@@ -275,7 +239,6 @@ function renderSettingsForm(catalog) {
   const safe = catalog || getGymFeeCatalog();
   container.innerHTML = [
     renderPackagesSection(safe.packages || []),
-    renderDurationRatesSection(safe.durationRates || {}),
     renderStandardFeesSection(safe.standardFees || []),
     renderAddonsSection(safe.addons || []),
     renderPersonnelSection(safe.personnel || []),
@@ -304,12 +267,7 @@ function collectCatalogFromForm() {
     const group = input.dataset.settingGroup;
     const id = input.dataset.settingId;
     const field = input.dataset.settingField;
-    const bucket = catalog[group];
-    const entry = Array.isArray(bucket)
-      ? bucket.find((item) => item.id === id)
-      : bucket && typeof bucket === 'object'
-        ? bucket
-        : null;
+    const entry = (catalog[group] || []).find((item) => item.id === id);
     if (!entry) return;
 
     const label = input.getAttribute('aria-label') || 'Value';
