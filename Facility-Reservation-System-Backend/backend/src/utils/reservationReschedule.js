@@ -85,11 +85,23 @@ function serializeScheduleDays(days, facilityIsGym) {
   });
 }
 
+function buildMovedScheduleEntry(sourceEntry, day) {
+  return {
+    ...(sourceEntry || {}),
+    date: day.date,
+    startTime: day.startTime,
+    endTime: day.endTime,
+    ...(day.durationMode ? { durationMode: day.durationMode } : {}),
+    ...(day.packageId ? { packageId: day.packageId } : {}),
+  };
+}
+
 /**
  * Move the remaining days of a reservation (every scheduled day on/after the
  * special event's start date) to the earliest free block after the event.
- * Example: booking Jan 1-5, event Jan 2-4 => remaining days Jan 2-5 (4 days)
- * are moved to Jan 5-8.
+ * Scheduled days before the event starts stay booked as they are.
+ * Example: booking Jan 1-5, event Jan 2-4 => Jan 1 stays booked and the
+ * remaining 4 days (Jan 2-5) move to Jan 5-8 (booking days: Jan 1, Jan 5-8).
  */
 function computeReschedule({
   reservationRow,
@@ -109,6 +121,7 @@ function computeReschedule({
     return { error: 'Invalid special event dates.' };
   }
 
+  const keptDays = days.filter((day) => day.date < eventStart);
   const remainingDays = days.filter((day) => day.date >= eventStart);
   if (!remainingDays.length) {
     return { error: 'A conflicting reservation has no remaining days to move.' };
@@ -139,6 +152,7 @@ function computeReschedule({
     });
 
     if (!conflicts.length) {
+      const bookingDays = [...keptDays, ...movedDays];
       return {
         moved: true,
         fromStart: normalizeScheduleDate(reservationRow.date_of_use),
@@ -149,6 +163,10 @@ function computeReschedule({
         toEnd: candidateEnd,
         days: movedDays,
         remainingOriginalDays: remainingDays,
+        keptDays,
+        bookingDays,
+        bookingStart: bookingDays[0].date,
+        bookingEnd: candidateEnd,
       };
     }
   }
@@ -158,7 +176,7 @@ function computeReschedule({
   };
 }
 
-function updateGymFeeDetailsForMove(rawDetails, remainingOriginalDays, movedDays) {
+function updateGymFeeDetailsForMove(rawDetails, keptDays, remainingOriginalDays, movedDays) {
   if (!rawDetails) return null;
 
   let details;
@@ -171,7 +189,8 @@ function updateGymFeeDetailsForMove(rawDetails, remainingOriginalDays, movedDays
     return rawDetails;
   }
 
-  details.days = movedDays.length;
+  const bookingDays = [...keptDays, ...movedDays];
+  details.days = bookingDays.length;
   if (Array.isArray(details.daySchedules)) {
     const originalEntries = details.daySchedules;
     const byDate = new Map();
@@ -179,26 +198,27 @@ function updateGymFeeDetailsForMove(rawDetails, remainingOriginalDays, movedDays
       const date = normalizeScheduleDate(entry?.date);
       if (date) byDate.set(date, entry);
     });
+
+    const keptEntries = keptDays.map((day, index) => {
+      const oldEntry = byDate.get(day.date) || originalEntries[index] || {};
+      return buildMovedScheduleEntry(oldEntry, day);
+    });
+
     const fallbackStart = originalEntries.length - remainingOriginalDays.length;
-    details.daySchedules = movedDays.map((day, index) => {
+    const movedEntries = movedDays.map((day, index) => {
       const sourceDate = remainingOriginalDays[index]?.date;
       const oldEntry =
         (sourceDate && byDate.get(sourceDate)) ||
         (fallbackStart >= 0 ? originalEntries[fallbackStart + index] : null) ||
         {};
-      return {
-        ...oldEntry,
-        date: day.date,
-        startTime: day.startTime,
-        endTime: day.endTime,
-        ...(day.durationMode ? { durationMode: day.durationMode } : {}),
-        ...(day.packageId ? { packageId: day.packageId } : {}),
-      };
+      return buildMovedScheduleEntry(oldEntry, day);
     });
+
+    details.daySchedules = [...keptEntries, ...movedEntries];
   }
 
-  const newStartDate = movedDays[0].date;
-  const newEndDate = movedDays[movedDays.length - 1].date;
+  const newStartDate = bookingDays[0].date;
+  const newEndDate = bookingDays[bookingDays.length - 1].date;
   ['dateOfUse', 'startDate', 'date_of_use'].forEach((key) => {
     if (Object.prototype.hasOwnProperty.call(details, key)) details[key] = newStartDate;
   });
@@ -305,11 +325,14 @@ async function applySpecialEventRescheduling(conn, { specialRow, specialDays = [
       return { error: result.error };
     }
 
-    const newDaySchedules = serializeScheduleDays(result.days, facilityIsGym);
-    const newStartTime = toDbTime(result.days[0].startTime);
-    const newEndTime = toDbTime(result.days[result.days.length - 1].endTime);
+    const bookingDays = result.bookingDays;
+    const keptDays = result.keptDays || [];
+    const newDaySchedules = serializeScheduleDays(bookingDays, facilityIsGym);
+    const newStartTime = toDbTime(bookingDays[0].startTime);
+    const newEndTime = toDbTime(bookingDays[bookingDays.length - 1].endTime);
     const updatedGymDetails = updateGymFeeDetailsForMove(
       target.gym_fee_details,
+      keptDays,
       result.remainingOriginalDays,
       result.days
     );
@@ -326,8 +349,8 @@ async function applySpecialEventRescheduling(conn, { specialRow, specialDays = [
         WHERE res_id = ?
       `,
       [
-        result.toStart,
-        result.toEnd,
+        result.bookingStart,
+        result.bookingEnd,
         newStartTime,
         newEndTime,
         JSON.stringify(newDaySchedules),
@@ -336,8 +359,8 @@ async function applySpecialEventRescheduling(conn, { specialRow, specialDays = [
       ]
     );
 
-    target.date_of_use = result.toStart;
-    target.end_date_of_use = result.toEnd;
+    target.date_of_use = result.bookingStart;
+    target.end_date_of_use = result.bookingEnd;
     target.start_time = newStartTime;
     target.end_time = newEndTime;
     target.day_schedules = JSON.stringify(newDaySchedules);
@@ -348,8 +371,13 @@ async function applySpecialEventRescheduling(conn, { specialRow, specialDays = [
       res_fullname: target.res_fullname,
       previous_start: result.fromStart,
       previous_end: result.fromEnd,
-      new_start: result.toStart,
-      new_end: result.toEnd,
+      new_start: result.bookingStart,
+      new_end: result.bookingEnd,
+      kept_days: keptDays.map((day) => day.date),
+      moved_from_start: result.remainingOriginalDays[0]?.date || null,
+      moved_from_end: result.remainingOriginalDays[result.remainingOriginalDays.length - 1]?.date || null,
+      moved_to_start: result.toStart,
+      moved_to_end: result.toEnd,
       new_day_schedules: newDaySchedules,
     });
   }

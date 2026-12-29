@@ -3,6 +3,8 @@ const router = express.Router();
 const db = require('../config/db');
 const {
   normalizeDaySchedulesInput,
+  parseDaySchedules,
+  listDateRange,
   findScheduleConflicts,
   buildConflictMessage,
 } = require('../utils/reservationSchedule');
@@ -98,6 +100,23 @@ function normalizeReservationStatus(status) {
 function isActiveReservationStatus(status) {
   const normalized = String(status || '').trim().toLowerCase();
   return normalized === 'pending' || normalized === 'approved for payment' || normalized === 'confirmed';
+}
+
+// A split reservation has scheduled days before and after a gap (for example
+// Jan 1 plus Jan 5-8 after a special event took Jan 2-4). Such rows are the
+// result of automatic rescheduling and must stay editable.
+function hasScheduleGaps(rawDaySchedules, startDate, endDate) {
+  const schedules = parseDaySchedules(rawDaySchedules);
+  if (!schedules.length) return false;
+  const range = listDateRange(startDate, endDate || startDate);
+  if (!range.length) return false;
+  const rangeStart = range[0];
+  const rangeEnd = range[range.length - 1];
+  if (!schedules.every((day) => day.date >= rangeStart && day.date <= rangeEnd)) {
+    return false;
+  }
+  const scheduledDates = new Set(schedules.map((day) => day.date));
+  return range.some((date) => !scheduledDates.has(date));
 }
 
 function normalizeSpecialFields({ is_special_event, special_event_name }) {
@@ -697,7 +716,18 @@ router.put('/:id', async (req, res) => {
     }
 
     const [existingRows] = await db.query(
-      'SELECT is_free, free_category, free_reason, total_fee, day_schedules, is_special_event, special_event_name FROM reservations WHERE res_id = ?',
+      `SELECT
+         is_free,
+         free_category,
+         free_reason,
+         total_fee,
+         day_schedules,
+         is_special_event,
+         special_event_name,
+         DATE_FORMAT(date_of_use, '%Y-%m-%d') AS date_of_use,
+         DATE_FORMAT(COALESCE(end_date, date_of_use), '%Y-%m-%d') AS end_date_of_use
+       FROM reservations
+       WHERE res_id = ?`,
       [req.params.id]
     );
     if (!existingRows.length) {
@@ -754,13 +784,19 @@ router.put('/:id', async (req, res) => {
     const safeEndDate = normalizeDate(end_date_of_use) || safeDate;
     const facilityIsGym = isGymnasiumFacilityName(res_facility);
     const hasDaySchedulesUpdate = day_schedules !== undefined;
+    const allowScheduleGaps = hasScheduleGaps(
+      existing.day_schedules,
+      existing.date_of_use,
+      existing.end_date_of_use
+    );
     let daySchedules = [];
 
     if (hasDaySchedulesUpdate) {
       const scheduleResult = normalizeDaySchedulesInput(day_schedules, {
         facilityIsGym,
         startDate: safeDate,
-        endDate: safeEndDate
+        endDate: safeEndDate,
+        allowGaps: allowScheduleGaps
       });
       if (scheduleResult.error) {
         return res.status(400).json({
@@ -773,7 +809,8 @@ router.put('/:id', async (req, res) => {
       const existingResult = normalizeDaySchedulesInput(existing.day_schedules, {
         facilityIsGym,
         startDate: safeDate,
-        endDate: safeEndDate
+        endDate: safeEndDate,
+        allowGaps: allowScheduleGaps
       });
       if (!existingResult.error) {
         daySchedules = existingResult.list;

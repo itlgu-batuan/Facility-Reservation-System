@@ -12,7 +12,7 @@ import {
   formatPeso,
   isGymnasiumFacility,
   parseGymFeeDetails,
-} from './gymnasiumFees.js?v=20261229-05';
+} from './gymnasiumFees.js?v=20261229-06';
 import {
   buildDateRangeList,
   formatScheduleDate,
@@ -24,7 +24,7 @@ import {
   isDurationMode,
   normalizeScheduleDate,
   normalizeScheduleTime,
-} from './daySchedules.js?v=20261229-05';
+} from './daySchedules.js?v=20261229-06';
 import { escapeHtml, getStatusClass, showToast } from './utils.js';
 
 const API_BASE = window.API_BASE || window.location.origin;
@@ -52,6 +52,9 @@ const reservationState = {
   status: 'all',
   dateBookings: [],
   daySchedules: [],
+  // Days inside the selected start-end range that are intentionally not
+  // scheduled (kept open after a special event moved them away).
+  scheduleGapDates: [],
   gymConfig: createDefaultGymFeeConfig(),
   manualContextOverrides: {
     weekend: false,
@@ -231,6 +234,88 @@ function getSelectedDateRange() {
   return { startDate, endDate: endDateValue || startDate };
 }
 
+function dateKeyToUtcMs(dateKey) {
+  const key = normalizeScheduleDate(dateKey);
+  if (!key) return null;
+  const [year, month, day] = key.split('-').map(Number);
+  return Date.UTC(year, month - 1, day);
+}
+
+function getScheduleGapDatesInRange(startDate, endDate) {
+  const range = buildDateRangeList(startDate, endDate || startDate);
+  const gapSet = new Set(reservationState.scheduleGapDates || []);
+  return range.filter((date) => gapSet.has(date));
+}
+
+function computeScheduleGapDates(startDate, endDate, daySchedules) {
+  const range = buildDateRangeList(startDate, endDate || startDate);
+  const scheduled = new Set(
+    (Array.isArray(daySchedules) ? daySchedules : [])
+      .map((day) => normalizeScheduleDate(day?.date))
+      .filter(Boolean)
+  );
+  // Legacy rows without day_schedules fall back to the full date range.
+  if (!scheduled.size) return [];
+  return range.filter((date) => !scheduled.has(date));
+}
+
+function groupConsecutiveDates(dates) {
+  const keys = [
+    ...new Set(
+      (Array.isArray(dates) ? dates : [])
+        .map((date) => normalizeScheduleDate(date))
+        .filter(Boolean)
+    ),
+  ].sort();
+  const groups = [];
+  keys.forEach((key) => {
+    const last = groups[groups.length - 1];
+    const lastMs = last ? dateKeyToUtcMs(last.end) : null;
+    const keyMs = dateKeyToUtcMs(key);
+    if (last && lastMs !== null && keyMs !== null && keyMs - lastMs === 86400000) {
+      last.end = key;
+    } else {
+      groups.push({ start: key, end: key });
+    }
+  });
+  return groups;
+}
+
+function formatConsecutiveDateRanges(dates, { short = false } = {}) {
+  return groupConsecutiveDates(dates)
+    .map(({ start, end }) => {
+      if (start === end) {
+        return short ? formatShortScheduleDate(start) : formatTableDate(start);
+      }
+      if (short) {
+        return `${formatShortScheduleDate(start)} – ${formatShortScheduleDate(end)}`;
+      }
+      const sameYear = start.slice(0, 4) === end.slice(0, 4);
+      return sameYear
+        ? `${formatShortScheduleDate(start)} – ${formatTableDate(end)}`
+        : `${formatTableDate(start)} – ${formatTableDate(end)}`;
+    })
+    .join(', ');
+}
+
+function formatBookingScheduleRange(reservation, { short = false } = {}) {
+  const scheduled = getReservationScheduleDays(reservation)
+    .map((day) => normalizeScheduleDate(day.date))
+    .filter(Boolean);
+  if (scheduled.length) {
+    const groups = groupConsecutiveDates(scheduled);
+    if (groups.length > 1) {
+      return formatConsecutiveDateRanges(scheduled, { short });
+    }
+  }
+  const start = reservation?.date_of_use;
+  const end = reservation?.end_date_of_use || start;
+  if (short) {
+    return `${formatShortScheduleDate(start)} – ${formatShortScheduleDate(end)}`;
+  }
+  return formatScheduleRangeLabel(start, end);
+}
+
 function normalizeDayPackageId(value) {
   const packageId = String(value ?? '').trim();
   return GYMNASIUM_PACKAGES.some((pkg) => pkg.id === packageId) ? packageId : '';
@@ -238,7 +323,8 @@ function normalizeDayPackageId(value) {
 
 function getActiveDaySchedules() {
   const { startDate, endDate } = getSelectedDateRange();
-  const dates = buildDateRangeList(startDate, endDate);
+  const gapSet = new Set(reservationState.scheduleGapDates || []);
+  const dates = buildDateRangeList(startDate, endDate).filter((date) => !gapSet.has(date));
   const byDate = new Map((reservationState.daySchedules || []).map((day) => [day.date, day]));
 
   return dates
@@ -258,7 +344,11 @@ function getActiveDaySchedules() {
 
 function syncDaySchedulesFromInputs({ resetTimes = false } = {}) {
   const { startDate, endDate } = getSelectedDateRange();
-  const dates = buildDateRangeList(startDate, endDate);
+  const allDates = buildDateRangeList(startDate, endDate);
+  const gapSet = new Set(reservationState.scheduleGapDates || []);
+  // Keep only the skipped days that still fall inside the selected range.
+  reservationState.scheduleGapDates = allDates.filter((date) => gapSet.has(date));
+  const dates = allDates.filter((date) => !gapSet.has(date));
   const startTemplate = normalizeScheduleTime(document.getElementById('newResStart')?.value);
   const endTemplate = normalizeScheduleTime(document.getElementById('newResEnd')?.value);
   const defaultMode = isDurationMode(reservationState.gymConfig.durationMode)
@@ -365,8 +455,9 @@ function renderDailyScheduleSection() {
   const facility = document.getElementById('newResFacility')?.value || '';
   const isGym = isGymnasiumFacility(facility);
   const canPickDuration = isGym && isSuperAdmin();
-  const { startDate } = getSelectedDateRange();
+  const { startDate, endDate } = getSelectedDateRange();
   const rows = reservationState.daySchedules;
+  const gapDates = getScheduleGapDatesInRange(startDate, endDate);
 
   if (!startDate || rows.length === 0) {
     section.classList.add('hidden');
@@ -435,6 +526,11 @@ function renderDailyScheduleSection() {
       <span class="rounded-full bg-slate-100 px-2.5 py-1 text-[11px] font-bold text-slate-600">${rows.length} ${rows.length === 1 ? 'day' : 'days'}</span>
     </div>
     <div class="mt-3 space-y-2">${rowsHtml}</div>
+    ${
+      gapDates.length
+        ? `<p class="mt-3 rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-[11px] font-medium text-amber-900">No schedule on <span class="font-bold">${escapeHtml(formatConsecutiveDateRanges(gapDates))}</span> — these days are excluded from this booking (for example, kept open for a special event).</p>`
+        : ''
+    }
   `;
 }
 
@@ -1045,7 +1141,7 @@ function renderAvailabilityStatus() {
     const movableCount = movableConflicts.length;
     const itemsHtml = movableConflicts
       .map((booking) => {
-        const range = `${formatShortScheduleDate(booking.date_of_use)} – ${formatShortScheduleDate(booking.end_date_of_use || booking.date_of_use)}`;
+        const range = formatBookingScheduleRange(booking, { short: true });
         const tags = [];
         if (isReservationFree(booking)) tags.push('Free Gym Rental');
         if (isSpecialReservation(booking)) tags.push('Special Event');
@@ -1059,7 +1155,7 @@ function renderAvailabilityStatus() {
       'sm:col-span-2 rounded-xl border border-violet-200 bg-violet-50 p-3 text-xs text-violet-900';
     box.innerHTML = `
       <p class="font-bold">Special event priority: ${movableCount} overlapping reservation${movableCount === 1 ? '' : 's'} will be moved after this event.</p>
-      <p class="mt-1 text-[11px] font-medium">When this event ends on ${escapeHtml(formatTableDate(endDateOfUse))}, ${movableCount === 1 ? 'the booking' : 'these bookings'} — including Free Gym Rental and other special-event bookings — will be moved to the next available dates using their remaining scheduled days.</p>
+      <p class="mt-1 text-[11px] font-medium">Days before ${escapeHtml(formatTableDate(dateOfUse))} stay booked. Remaining scheduled days move after this event ends on ${escapeHtml(formatTableDate(endDateOfUse))} to the next available dates — including Free Gym Rental and other special-event bookings.</p>
       <div class="mt-2 flex flex-wrap gap-1.5">${itemsHtml}</div>
     `;
   } else if (bookings.length === 0) {
@@ -1189,8 +1285,22 @@ function getReservationDateCell(reservation) {
     return `<span class="whitespace-nowrap">${escapeHtml(formatTableDate(startDate))}</span>`;
   }
 
-  const endDate = normalizeScheduleDate(reservation?.end_date_of_use) || startDate;
   const days = getReservationScheduleDays(reservation);
+  const segments = groupConsecutiveDates(days.map((day) => day.date));
+  if (segments.length > 1) {
+    // Split schedule (e.g. Jan 1 kept, Jan 5-8 moved after a special event).
+    return segments
+      .map(({ start, end }) => {
+        const label =
+          start === end
+            ? formatTableDate(start)
+            : `${formatTableDate(start)} → ${formatTableDate(end)}`;
+        return `<span class="block whitespace-nowrap">${escapeHtml(label)}</span>`;
+      })
+      .join('');
+  }
+
+  const endDate = normalizeScheduleDate(reservation?.end_date_of_use) || startDate;
   const lastDate = endDate || days[days.length - 1]?.date || startDate;
   return `<span class="whitespace-nowrap">${escapeHtml(formatTableDate(startDate))} → ${escapeHtml(formatTableDate(lastDate))}</span>`;
 }
@@ -1371,6 +1481,7 @@ function resetReservationForm() {
   window.editingReservationId = null;
   reservationState.dateBookings = [];
   reservationState.daySchedules = [];
+  reservationState.scheduleGapDates = [];
   reservationState.gymConfig = createDefaultGymFeeConfig();
   reservationState.manualContextOverrides = { weekend: false, night: false };
   reservationState.editingWasFree = false;
@@ -1601,6 +1712,13 @@ async function saveReservation() {
         .slice(0, 3)
         .map((entry) => {
           const who = entry.res_fullname || 'Reservation';
+          const keptDays = Array.isArray(entry.kept_days) ? entry.kept_days : [];
+          if (keptDays.length && entry.moved_from_start && entry.moved_to_start) {
+            const keptLabel = formatConsecutiveDateRanges(keptDays, { short: true });
+            const movedFrom = `${formatShortScheduleDate(entry.moved_from_start)} – ${formatShortScheduleDate(entry.moved_from_end)}`;
+            const movedTo = `${formatShortScheduleDate(entry.moved_to_start)} – ${formatShortScheduleDate(entry.moved_to_end)}`;
+            return `${who}: kept ${keptLabel}; moved ${movedFrom} → ${movedTo}`;
+          }
           const from = `${formatShortScheduleDate(entry.previous_start)} – ${formatShortScheduleDate(entry.previous_end)}`;
           const to = `${formatShortScheduleDate(entry.new_start)} – ${formatShortScheduleDate(entry.new_end)}`;
           return `${who}: ${from} → ${to}`;
@@ -1673,6 +1791,15 @@ async function editReservation(id) {
   const defaultMode = isDurationMode(reservationState.gymConfig.durationMode)
     ? reservationState.gymConfig.durationMode
     : 'whole_day';
+  const editStartDate = normalizeScheduleDate(reservation.date_of_use);
+  const editEndDate = normalizeScheduleDate(reservation.end_date_of_use) || editStartDate;
+  // Preserve skipped days for split schedules (e.g. after a special event moved
+  // the remaining days) so editing does not refill the occupied gap.
+  reservationState.scheduleGapDates = computeScheduleGapDates(
+    editStartDate,
+    editEndDate,
+    savedDaySchedules
+  );
   reservationState.daySchedules = savedDaySchedules.map((day) => {
     const packageId = normalizeDayPackageId(day.packageId);
     return {

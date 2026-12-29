@@ -108,7 +108,7 @@ function parseDaySchedules(raw) {
 }
 
 function normalizeDaySchedulesInput(raw, options = {}) {
-  const { facilityIsGym = false, startDate = null, endDate = null } = options;
+  const { facilityIsGym = false, startDate = null, endDate = null, allowGaps = false } = options;
   if (raw === undefined || raw === null || raw === '') {
     return { list: [], error: '' };
   }
@@ -181,14 +181,27 @@ function normalizeDaySchedulesInput(raw, options = {}) {
     if (!expectedDates.length) {
       return { list: [], error: 'Reservation date range is too long for day schedules.' };
     }
-    const matchesRange =
-      expectedDates.length === list.length &&
-      expectedDates.every((date, index) => date === list[index].date);
-    if (!matchesRange) {
+    const rangeStart = expectedDates[0];
+    const rangeEnd = expectedDates[expectedDates.length - 1];
+    const allWithinRange = list.every((day) => day.date >= rangeStart && day.date <= rangeEnd);
+    if (!allWithinRange) {
       return {
         list: [],
-        error: 'Day schedules must include one schedule for every reservation day.',
+        error: 'Day schedules must fall within the reservation date range.',
       };
+    }
+    // allowGaps is only used when editing a reservation whose schedule was
+    // already split by a special-event move (e.g. Jan 1, then Jan 5-8).
+    if (!allowGaps) {
+      const matchesRange =
+        expectedDates.length === list.length &&
+        expectedDates.every((date, index) => date === list[index].date);
+      if (!matchesRange) {
+        return {
+          list: [],
+          error: 'Day schedules must include one schedule for every reservation day.',
+        };
+      }
     }
   }
 
