@@ -12,7 +12,7 @@ import {
   formatPeso,
   isGymnasiumFacility,
   parseGymFeeDetails,
-} from './gymnasiumFees.js?v=20261229-01';
+} from './gymnasiumFees.js?v=20261229-02';
 import {
   buildDateRangeList,
   formatScheduleDate,
@@ -21,11 +21,10 @@ import {
   getDayWindowForDate,
   getReservationDaySchedules,
   getReservationScheduleDays,
-  hasVaryingDayTimes,
   isDurationMode,
   normalizeScheduleDate,
   normalizeScheduleTime,
-} from './daySchedules.js?v=20261229-01';
+} from './daySchedules.js?v=20261229-02';
 import { escapeHtml, getStatusClass, showToast } from './utils.js';
 
 const API_BASE = window.API_BASE || window.location.origin;
@@ -1128,57 +1127,59 @@ function formatTableDate(value) {
   }).format(new Date(year, month - 1, day));
 }
 
+function isMultiDayReservation(reservation) {
+  const startDate = normalizeScheduleDate(reservation?.date_of_use);
+  if (!startDate) return false;
+  const endDate = normalizeScheduleDate(reservation?.end_date_of_use) || startDate;
+  const days = getReservationScheduleDays(reservation);
+  return endDate !== startDate || days.length > 1;
+}
+
 function getReservationDateCell(reservation) {
   const startDate = normalizeScheduleDate(reservation?.date_of_use);
   if (!startDate) return '<span class="text-slate-400">—</span>';
 
-  const endDate = normalizeScheduleDate(reservation?.end_date_of_use) || startDate;
-  const days = getReservationScheduleDays(reservation);
-  const isMultiDay = endDate !== startDate || days.length > 1;
-
-  if (!isMultiDay) {
+  if (!isMultiDayReservation(reservation)) {
     return `<span class="whitespace-nowrap">${escapeHtml(formatTableDate(startDate))}</span>`;
   }
 
+  const endDate = normalizeScheduleDate(reservation?.end_date_of_use) || startDate;
+  const days = getReservationScheduleDays(reservation);
   const lastDate = endDate || days[days.length - 1]?.date || startDate;
-  const rangeLabel = `${formatTableDate(startDate)} → ${formatTableDate(lastDate)}`;
-  const dayCount = days.length || buildDateRangeList(startDate, lastDate).length;
+  return `<span class="whitespace-nowrap">${escapeHtml(formatTableDate(startDate))} → ${escapeHtml(formatTableDate(lastDate))}</span>`;
+}
+
+function getReservationTimeCell(reservation) {
+  if (!isMultiDayReservation(reservation)) {
+    const startTime = normalizeScheduleTime(reservation?.start_time);
+    const endTime = normalizeScheduleTime(reservation?.end_time);
+    return `<span class="whitespace-nowrap">${escapeHtml(formatTime12(startTime))} – ${escapeHtml(formatTime12(endTime))}</span>`;
+  }
+
+  const days = getReservationScheduleDays(reservation);
+  const dayCount = days.length || 1;
   const dayRows = days
     .map(
       (day) => `
-        <li class="flex items-center justify-between gap-4 whitespace-nowrap text-xs">
-          <span class="font-semibold text-slate-600">${escapeHtml(formatScheduleDate(day.date))}</span>
-          <span class="font-semibold text-slate-800">${escapeHtml(formatTime12(day.startTime))} – ${escapeHtml(formatTime12(day.endTime))}</span>
+        <li class="text-xs leading-snug">
+          <span class="block font-semibold text-slate-500">${escapeHtml(formatScheduleDate(day.date))}</span>
+          <span class="block font-bold text-slate-800">${escapeHtml(formatTime12(day.startTime))} – ${escapeHtml(formatTime12(day.endTime))}</span>
         </li>`
     )
     .join('');
 
   return `
     <details class="reservation-days">
-      <summary class="reservation-days-toggle inline-flex cursor-pointer items-center gap-1.5 whitespace-nowrap font-semibold text-slate-700" title="Show each day's start and end time">
-        <span>${escapeHtml(rangeLabel)}</span>
+      <summary class="reservation-days-toggle inline-flex cursor-pointer items-center gap-1.5 whitespace-nowrap font-semibold text-slate-700" title="Show the daily time schedule">
+        <span>Daily schedule</span>
         <span class="inline-flex items-center rounded-full bg-blue-50 px-1.5 py-0.5 text-[10px] font-extrabold uppercase tracking-wide text-blue-600">${escapeHtml(String(dayCount))} days</span>
         <svg class="reservation-days-chevron h-4 w-4 shrink-0 text-slate-400" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="m6 9 6 6 6-6"></path></svg>
       </summary>
-      <div class="mt-2.5 rounded-xl border border-slate-200 bg-slate-50 p-3">
-        <p class="mb-2 text-[10px] font-bold uppercase tracking-[0.14em] text-slate-400">Daily Time Schedule</p>
-        <ul class="space-y-1.5">${dayRows}</ul>
+      <div class="mt-2.5 rounded-xl border border-slate-200 bg-slate-50 p-2.5">
+        <ul class="space-y-2">${dayRows}</ul>
       </div>
     </details>
   `;
-}
-
-function getReservationTimeCell(reservation) {
-  if (hasVaryingDayTimes(reservation)) {
-    const tooltip = getReservationScheduleDays(reservation)
-      .map((day) => `${formatScheduleDate(day.date)}: ${formatTime12(day.startTime)} – ${formatTime12(day.endTime)}`)
-      .join('\n');
-    return `<span class="inline-flex items-center whitespace-nowrap font-semibold text-amber-600" title="${escapeHtml(tooltip)}">Varies per day</span>`;
-  }
-
-  const startTime = normalizeScheduleTime(reservation?.start_time);
-  const endTime = normalizeScheduleTime(reservation?.end_time);
-  return `<span class="whitespace-nowrap">${escapeHtml(formatTime12(startTime))} – ${escapeHtml(formatTime12(endTime))}</span>`;
 }
 
 export async function renderReservationsTable() {

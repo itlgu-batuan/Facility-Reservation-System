@@ -1,5 +1,5 @@
 import { escapeHtml, formatDateOnly, showToast } from './utils.js';
-import { formatPeso, parseGymFeeDetails } from './gymnasiumFees.js?v=20261229-01';
+import { formatPeso, parseGymFeeDetails } from './gymnasiumFees.js?v=20261229-02';
 
 const API_BASE = window.API_BASE || window.location.origin;
 
