@@ -11,10 +11,10 @@
     <script src="./js/config.js"></script>
     <script src="./js/tailwind-cdn.js"></script>
     <link rel="stylesheet" href="./css/styles.css">
-    <link rel="stylesheet" href="./css/ui-theme.css?v=20261228-14">
-    <script type="module" defer src="js/dashboard.js?v=20261228-14"></script>
+    <link rel="stylesheet" href="./css/ui-theme.css?v=20261229-01">
+    <script type="module" defer src="js/dashboard.js?v=20261229-01"></script>
     <script src="./js/uiMotion.js"></script>
-    <script src="./js/receiptLetter.js?v=20261228-14"></script>
+    <script src="./js/receiptLetter.js?v=20261229-01"></script>
   </head>
   <body class="dashboard-body text-slate-900" data-page="reservations">
     <div id="appShell" class="dashboard-shell">
@@ -150,27 +150,21 @@
               </div>
 
               <div class="overflow-x-auto">
-                <table class="min-w-[1150px] w-full divide-y divide-slate-200">
+                <table class="min-w-[980px] w-full divide-y divide-slate-200">
                   <thead class="bg-slate-50">
                     <tr>
-                      <th class="px-5 py-3.5 text-left text-xs font-bold uppercase tracking-[0.14em] text-slate-500">ID</th>
-                      <th class="px-5 py-3.5 text-left text-xs font-bold uppercase tracking-[0.14em] text-slate-500">Timestamp</th>
-                      <th class="px-5 py-3.5 text-left text-xs font-bold uppercase tracking-[0.14em] text-slate-500">Full Name</th>
-                      <th class="px-5 py-3.5 text-left text-xs font-bold uppercase tracking-[0.14em] text-slate-500">Contact No.</th>
-                      <th class="px-5 py-3.5 text-left text-xs font-bold uppercase tracking-[0.14em] text-slate-500">Facility</th>
-                      <th class="px-5 py-3.5 text-left text-xs font-bold uppercase tracking-[0.14em] text-slate-500">Purpose</th>
-                      <th class="px-5 py-3.5 text-left text-xs font-bold uppercase tracking-[0.14em] text-slate-500">Date of Use</th>
-                      <th class="px-5 py-3.5 text-left text-xs font-bold uppercase tracking-[0.14em] text-slate-500">Start Time</th>
-                      <th class="px-5 py-3.5 text-left text-xs font-bold uppercase tracking-[0.14em] text-slate-500">End Time</th>
-                      <th class="px-5 py-3.5 text-left text-xs font-bold uppercase tracking-[0.14em] text-slate-500">Status</th>
-                      <th class="px-5 py-3.5 text-left text-xs font-bold uppercase tracking-[0.14em] text-slate-500">Fee</th>
-                      <th class="px-5 py-3.5 text-left text-xs font-bold uppercase tracking-[0.14em] text-slate-500">Control No.</th>
-                      <th class="px-5 py-3.5 text-left text-xs font-bold uppercase tracking-[0.14em] text-slate-500">Actions</th>
+                      <th class="px-3.5 py-3.5 text-left text-xs font-bold uppercase tracking-[0.14em] text-slate-500">Applicant</th>
+                      <th class="px-3.5 py-3.5 text-left text-xs font-bold uppercase tracking-[0.14em] text-slate-500">Facility</th>
+                      <th class="px-3.5 py-3.5 text-left text-xs font-bold uppercase tracking-[0.14em] text-slate-500">Purpose</th>
+                      <th class="px-3.5 py-3.5 text-left text-xs font-bold uppercase tracking-[0.14em] text-slate-500">Date of Use</th>
+                      <th class="px-3.5 py-3.5 text-left text-xs font-bold uppercase tracking-[0.14em] text-slate-500">Time</th>
+                      <th class="px-3.5 py-3.5 text-left text-xs font-bold uppercase tracking-[0.14em] text-slate-500">Status</th>
+                      <th class="px-3.5 py-3.5 text-left text-xs font-bold uppercase tracking-[0.14em] text-slate-500">Actions</th>
                     </tr>
                   </thead>
                   <tbody id="reservationsTableBody" class="divide-y divide-slate-100 bg-white">
                     <tr>
-                      <td colspan="13" class="px-6 py-10 text-center text-sm text-slate-500">Loading reservations...</td>
+                      <td colspan="7" class="px-6 py-10 text-center text-sm text-slate-500">Loading reservations...</td>
                     </tr>
                   </tbody>
                 </table>

@@ -4,7 +4,7 @@ import {
   getDurationModeLabel,
   getReservationDaySchedules,
   getReservationScheduleDays,
-} from './daySchedules.js?v=20261228-14';
+} from './daySchedules.js?v=20261229-01';
 
 const API_BASE = (window.API_BASE || window.location.origin) + '/api';
 

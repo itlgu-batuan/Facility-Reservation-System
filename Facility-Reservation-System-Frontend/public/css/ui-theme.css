@@ -412,6 +412,19 @@ body.dashboard-body div.fixed.inset-0.z-50.flex:not(#dateReservationsModal) > * 
 }
 tr:hover .status-badge { transform: scale(1.05); }
 
+/* ---------- Reservation Management: expandable daily time schedule ---------- */
+.reservation-days > summary { list-style: none; }
+.reservation-days > summary::-webkit-details-marker { display: none; }
+.reservation-days > summary:hover { color: #1d4ed8; }
+.reservation-days > summary:focus-visible {
+  outline: 2px solid #3b82f6;
+  outline-offset: 3px;
+  border-radius: 0.375rem;
+}
+.reservation-days-chevron { transition: transform 0.2s var(--ease-out); }
+.reservation-days[open] .reservation-days-chevron { transform: rotate(180deg); }
+html[data-theme="dark"] .reservation-days > summary:hover { color: #93c5fd; }
+
 /* ---------- FullCalendar polish ---------- */
 #overviewCalendar .fc-button { transition: all 0.2s var(--ease-out); }
 #overviewCalendar .fc-button:hover,

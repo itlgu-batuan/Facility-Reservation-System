@@ -12,21 +12,21 @@ import {
   formatPeso,
   isGymnasiumFacility,
   parseGymFeeDetails,
-} from './gymnasiumFees.js?v=20261228-14';
+} from './gymnasiumFees.js?v=20261229-01';
 import {
   buildDateRangeList,
   formatScheduleDate,
   formatScheduleRangeLabel,
   formatShortScheduleDate,
   getDayWindowForDate,
-  getDurationModeLabel,
   getReservationDaySchedules,
   getReservationScheduleDays,
   hasVaryingDayTimes,
   isDurationMode,
+  normalizeScheduleDate,
   normalizeScheduleTime,
-} from './daySchedules.js?v=20261228-14';
-import { escapeHtml, getStatusClass, formatDateOnly, showToast } from './utils.js';
+} from './daySchedules.js?v=20261229-01';
+import { escapeHtml, getStatusClass, showToast } from './utils.js';
 
 const API_BASE = window.API_BASE || window.location.origin;
 // Half Day is intentionally not offered for new reservations. Existing records
@@ -112,20 +112,6 @@ function syncFreeUseUi() {
   details?.classList.toggle('grid', isFree);
   updateFreeReasonRequirement();
   renderGymnasiumFeeSection();
-}
-
-function formatTimestamp(ts) {
-  if (!ts) return '—';
-  const d = new Date(ts);
-  if (Number.isNaN(d.getTime())) return '—';
-  return d.toLocaleString('en-PH', {
-    month: 'short',
-    day: 'numeric',
-    year: 'numeric',
-    hour: 'numeric',
-    minute: '2-digit',
-    hour12: true,
-  });
 }
 
 function formatTime12(timeStr) {
@@ -1131,62 +1117,68 @@ async function refreshAvailabilityForModal() {
   renderAvailabilityStatus();
 }
 
-function getReservationTimeCells(reservation) {
-  const schedules = getReservationScheduleDays(reservation);
-  const saved = getReservationDaySchedules(reservation);
-  const varying = hasVaryingDayTimes(reservation);
-  const tooltip = (saved.length ? saved : schedules)
-    .map((day) => {
-      const modeLabel = day.durationMode ? ` · ${getDurationModeLabel(day.durationMode)}` : '';
-      return `${formatScheduleDate(day.date)}: ${formatTime12(day.startTime)} – ${formatTime12(day.endTime)}${modeLabel}`;
-    })
-    .join('\n');
-  const badge = varying
-    ? ` <span class="ml-1 inline-flex items-center rounded-full bg-amber-50 px-1.5 py-0.5 text-[9px] font-extrabold uppercase tracking-wide text-amber-700 ring-1 ring-inset ring-amber-200" title="${escapeHtml(tooltip)}">Varies</span>`
-    : '';
-
-  return {
-    startHtml: `${formatTime12(reservation.start_time)}${badge}`,
-    endHtml: formatTime12(reservation.end_time),
-  };
+function formatTableDate(value) {
+  const key = normalizeScheduleDate(value);
+  if (!key) return '—';
+  const [year, month, day] = key.split('-').map(Number);
+  return new Intl.DateTimeFormat('en-US', {
+    month: 'short',
+    day: 'numeric',
+    year: 'numeric',
+  }).format(new Date(year, month - 1, day));
 }
 
-function renderFeeCell(reservation) {
-  const parsed = parseGymFeeDetails(reservation.gym_fee_details);
-  const packageFree = isReservationFree(reservation);
-  let totalFee = Number(reservation.total_fee ?? parsed?.totalFee ?? 0);
+function getReservationDateCell(reservation) {
+  const startDate = normalizeScheduleDate(reservation?.date_of_use);
+  if (!startDate) return '<span class="text-slate-400">—</span>';
 
-  // Legacy rows saved by the first version had total_fee=0 for the whole
-  // reservation; derive the still-due non-package fees when available.
-  if (packageFree && !(totalFee > 0) && parsed && !parsed.packageWaived) {
-    totalFee = (Number(parsed.standardTotal) || 0) + (Number(parsed.addonTotal) || 0) + (Number(parsed.operatorsTotal) || 0);
+  const endDate = normalizeScheduleDate(reservation?.end_date_of_use) || startDate;
+  const days = getReservationScheduleDays(reservation);
+  const isMultiDay = endDate !== startDate || days.length > 1;
+
+  if (!isMultiDay) {
+    return `<span class="whitespace-nowrap">${escapeHtml(formatTableDate(startDate))}</span>`;
   }
 
-  const packageBadge = packageFree
-    ? '<span class="ml-1 inline-flex items-center rounded-full bg-emerald-50 px-2 py-0.5 text-[10px] font-extrabold uppercase tracking-wide text-emerald-700 ring-1 ring-inset ring-emerald-200">Package Free</span>'
-    : '';
+  const lastDate = endDate || days[days.length - 1]?.date || startDate;
+  const rangeLabel = `${formatTableDate(startDate)} → ${formatTableDate(lastDate)}`;
+  const dayCount = days.length || buildDateRangeList(startDate, lastDate).length;
+  const dayRows = days
+    .map(
+      (day) => `
+        <li class="flex items-center justify-between gap-4 whitespace-nowrap text-xs">
+          <span class="font-semibold text-slate-600">${escapeHtml(formatScheduleDate(day.date))}</span>
+          <span class="font-semibold text-slate-800">${escapeHtml(formatTime12(day.startTime))} – ${escapeHtml(formatTime12(day.endTime))}</span>
+        </li>`
+    )
+    .join('');
 
-  if (parsed && (totalFee > 0 || packageFree)) {
-    const pkgLabel = parsed.packageName || parsed.package?.name || 'Gym Package';
-    const resLabel = parsed.residencyLabel || (parsed.residency === 'non_resident' ? 'Non Resident' : 'Resident');
-    const subtitle = [reservation.free_category, reservation.free_reason].filter(Boolean).join(' · ');
-    return `
-      <div class="whitespace-nowrap">
-        <p class="text-sm font-bold text-slate-800">${escapeHtml(formatPeso(totalFee))}${packageBadge}</p>
-        <p class="text-[11px] font-medium text-slate-500">${escapeHtml(pkgLabel)} · ${escapeHtml(resLabel)}${subtitle ? ` · ${escapeHtml(subtitle)}` : ''}</p>
+  return `
+    <details class="reservation-days">
+      <summary class="reservation-days-toggle inline-flex cursor-pointer items-center gap-1.5 whitespace-nowrap font-semibold text-slate-700" title="Show each day's start and end time">
+        <span>${escapeHtml(rangeLabel)}</span>
+        <span class="inline-flex items-center rounded-full bg-blue-50 px-1.5 py-0.5 text-[10px] font-extrabold uppercase tracking-wide text-blue-600">${escapeHtml(String(dayCount))} days</span>
+        <svg class="reservation-days-chevron h-4 w-4 shrink-0 text-slate-400" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="m6 9 6 6 6-6"></path></svg>
+      </summary>
+      <div class="mt-2.5 rounded-xl border border-slate-200 bg-slate-50 p-3">
+        <p class="mb-2 text-[10px] font-bold uppercase tracking-[0.14em] text-slate-400">Daily Time Schedule</p>
+        <ul class="space-y-1.5">${dayRows}</ul>
       </div>
-    `;
+    </details>
+  `;
+}
+
+function getReservationTimeCell(reservation) {
+  if (hasVaryingDayTimes(reservation)) {
+    const tooltip = getReservationScheduleDays(reservation)
+      .map((day) => `${formatScheduleDate(day.date)}: ${formatTime12(day.startTime)} – ${formatTime12(day.endTime)}`)
+      .join('\n');
+    return `<span class="inline-flex items-center whitespace-nowrap font-semibold text-amber-600" title="${escapeHtml(tooltip)}">Varies per day</span>`;
   }
 
-  if (totalFee > 0) {
-    return `<span class="text-sm font-bold text-slate-800">${escapeHtml(formatPeso(totalFee))}</span>${packageBadge}`;
-  }
-
-  if (packageFree) {
-    return `<span class="text-sm font-bold text-slate-800">${escapeHtml(formatPeso(0))}</span>${packageBadge}`;
-  }
-
-  return '<span class="text-xs text-slate-400">—</span>';
+  const startTime = normalizeScheduleTime(reservation?.start_time);
+  const endTime = normalizeScheduleTime(reservation?.end_time);
+  return `<span class="whitespace-nowrap">${escapeHtml(formatTime12(startTime))} – ${escapeHtml(formatTime12(endTime))}</span>`;
 }
 
 export async function renderReservationsTable() {
@@ -1204,7 +1196,7 @@ export async function renderReservationsTable() {
     console.error(err);
     tbody.innerHTML = `
       <tr>
-        <td colspan="13" class="px-6 py-10 text-center text-sm text-rose-600">
+        <td colspan="7" class="px-6 py-10 text-center text-sm text-rose-600">
           Unable to load reservations. Please check if the backend server is running.
         </td>
       </tr>
@@ -1240,7 +1232,7 @@ export async function renderReservationsTable() {
   if (filtered.length === 0) {
     tbody.innerHTML = `
       <tr>
-        <td colspan="13" class="px-6 py-12 text-center text-sm text-slate-500">
+        <td colspan="7" class="px-6 py-12 text-center text-sm text-slate-500">
           No reservations match your current search or filter.
         </td>
       </tr>
@@ -1250,42 +1242,35 @@ export async function renderReservationsTable() {
 
   tbody.innerHTML = filtered
     .map((reservation) => {
-      const timeCells = getReservationTimeCells(reservation);
       return `
       <tr class="table-row">
-        <td class="px-5 py-3.5 text-sm font-bold text-slate-700 whitespace-nowrap">#${escapeHtml(reservation.res_id)}</td>
-        <td class="px-5 py-3.5 text-xs text-slate-500 whitespace-nowrap">${escapeHtml(formatTimestamp(reservation.timestamp))}</td>
-        <td class="px-5 py-3.5 text-sm font-semibold text-slate-800 whitespace-nowrap">${escapeHtml(reservation.res_fullname || '')}</td>
-        <td class="px-5 py-3.5 text-sm text-slate-600 whitespace-nowrap">${escapeHtml(reservation.contact || '—')}</td>
-        <td class="px-5 py-3.5 text-sm font-medium text-slate-700 whitespace-nowrap">${escapeHtml(reservation.res_facility || '')}</td>
-        <td class="px-5 py-3.5 text-sm text-slate-600 max-w-[200px] truncate" title="${escapeHtml(reservation.purpose || '')}">${escapeHtml(reservation.purpose || '—')}</td>
-        <td class="px-5 py-3.5 text-sm text-slate-700 whitespace-nowrap">${escapeHtml(reservation.end_date_of_use && reservation.end_date_of_use !== reservation.date_of_use ? `${formatDateOnly(reservation.date_of_use)} → ${formatDateOnly(reservation.end_date_of_use)}` : formatDateOnly(reservation.date_of_use))}</td>
-        <td class="px-5 py-3.5 text-sm text-slate-600 whitespace-nowrap">${timeCells.startHtml}</td>
-        <td class="px-5 py-3.5 text-sm text-slate-600 whitespace-nowrap">${timeCells.endHtml}</td>
-        <td class="px-5 py-3.5 whitespace-nowrap">
+        <td class="px-3.5 py-3.5 align-top text-sm font-semibold text-slate-800 whitespace-nowrap">${escapeHtml(reservation.res_fullname || '—')}</td>
+        <td class="px-3.5 py-3.5 align-top text-sm font-medium text-slate-700 whitespace-nowrap">${escapeHtml(reservation.res_facility || '—')}</td>
+        <td class="px-3.5 py-3.5 align-top text-sm text-slate-600 max-w-[160px] truncate" title="${escapeHtml(reservation.purpose || '')}">${escapeHtml(reservation.purpose || '—')}</td>
+        <td class="px-3.5 py-3.5 align-top text-sm text-slate-700">${getReservationDateCell(reservation)}</td>
+        <td class="px-3.5 py-3.5 align-top text-sm text-slate-600">${getReservationTimeCell(reservation)}</td>
+        <td class="px-3.5 py-3.5 align-top whitespace-nowrap">
           <span class="${getStatusClass(reservation.status)}">
             ${escapeHtml(reservation.status || '')}
           </span>
         </td>
-        <td class="px-5 py-3.5">${renderFeeCell(reservation)}</td>
-        <td class="px-5 py-3.5 text-xs font-mono font-semibold text-slate-600 whitespace-nowrap">${escapeHtml(reservation.control_number || '—')}</td>
-        <td class="px-5 py-3.5 whitespace-nowrap">
-          <div class="flex items-center gap-2">
+        <td class="px-3.5 py-3.5 align-top whitespace-nowrap">
+          <div class="flex items-center gap-1.5">
             <button
-              class="edit-btn inline-flex items-center rounded-lg bg-blue-50 px-3 py-1.5 text-xs font-semibold text-blue-700 ring-1 ring-inset ring-blue-200 hover:bg-blue-100 transition"
+              class="edit-btn inline-flex items-center rounded-lg bg-blue-50 px-2 py-1.5 text-xs font-semibold text-blue-700 ring-1 ring-inset ring-blue-200 hover:bg-blue-100 transition"
               data-id="${reservation.res_id}">
               Edit
             </button>
             ${String(reservation.status || '').trim().toLowerCase() === 'confirmed' ? `
             <button
               type="button"
-              class="receipt-btn inline-flex items-center rounded-lg bg-emerald-50 px-3 py-1.5 text-xs font-semibold text-emerald-700 ring-1 ring-inset ring-emerald-200 hover:bg-emerald-100 transition"
+              class="receipt-btn inline-flex items-center rounded-lg bg-emerald-50 px-2 py-1.5 text-xs font-semibold text-emerald-700 ring-1 ring-inset ring-emerald-200 hover:bg-emerald-100 transition"
               data-id="${reservation.res_id}">
               Receipt
             </button>` : ''}
             <button
               type="button"
-              class="archive-btn inline-flex items-center rounded-lg bg-amber-50 px-3 py-1.5 text-xs font-semibold text-amber-700 ring-1 ring-inset ring-amber-200 hover:bg-amber-100 transition"
+              class="archive-btn inline-flex items-center rounded-lg bg-amber-50 px-2 py-1.5 text-xs font-semibold text-amber-700 ring-1 ring-inset ring-amber-200 hover:bg-amber-100 transition"
               data-id="${reservation.res_id}">
               Archive
             </button>

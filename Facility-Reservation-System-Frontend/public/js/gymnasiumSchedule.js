@@ -1,11 +1,11 @@
 import { escapeHtml, getStatusClass } from './utils.js';
-import { isGymnasiumFacility } from './gymnasiumFees.js?v=20261228-14';
+import { isGymnasiumFacility } from './gymnasiumFees.js?v=20261229-01';
 import {
   getDayWindowForDate,
   getDurationModeLabel,
   getReservationDaySchedules,
   getReservationScheduleDays,
-} from './daySchedules.js?v=20261228-14';
+} from './daySchedules.js?v=20261229-01';
 
 const API_BASE = (window.API_BASE || window.location.origin) + '/api';
 

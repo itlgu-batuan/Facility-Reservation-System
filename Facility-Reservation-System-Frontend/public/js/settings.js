@@ -4,7 +4,7 @@ import {
   getGymFeeCatalog,
   getGymFeeSettingsUpdatedAt,
   saveGymFeeCatalog,
-} from './gymnasiumFees.js?v=20261228-14';
+} from './gymnasiumFees.js?v=20261229-01';
 import { escapeHtml, showToast } from './utils.js';
 
 const settingsState = {
