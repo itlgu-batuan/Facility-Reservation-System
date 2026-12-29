@@ -1,15 +1,15 @@
 import { renderOverviewCharts } from './charts.js';
 import { initFacilityAddonsPage } from './facilityAddons.js';
 import { initFacilitiesPage } from './facilities.js';
-import { loadGymFeeCatalog } from './gymnasiumFees.js?v=20261229-06';
-import { initGymnasiumHistoryPage } from './gymnasiumHistory.js?v=20261229-06';
-import { initGymnasiumSchedulePage } from './gymnasiumSchedule.js?v=20261229-06';
-import { initGymnasiumUsersPage } from './gymnasiumUsers.js?v=20261229-06';
-import { initPaymentCollectionPage } from './paymentCollection.js?v=20261229-06';
-import { initReservationsPage } from './reservations.js?v=20261229-06';
-import { initSettingsPage } from './settings.js?v=20261229-06';
-import { initUsersPage } from './users.js?v=20261229-06';
-import { loadDashboardStats } from './dashboardStats.js?v=20261229-06';
+import { loadGymFeeCatalog } from './gymnasiumFees.js?v=20261229-07';
+import { initGymnasiumHistoryPage } from './gymnasiumHistory.js?v=20261229-07';
+import { initGymnasiumSchedulePage } from './gymnasiumSchedule.js?v=20261229-07';
+import { initGymnasiumUsersPage } from './gymnasiumUsers.js?v=20261229-07';
+import { initPaymentCollectionPage } from './paymentCollection.js?v=20261229-07';
+import { initReservationsPage } from './reservations.js?v=20261229-07';
+import { initSettingsPage } from './settings.js?v=20261229-07';
+import { initUsersPage } from './users.js?v=20261229-07';
+import { loadDashboardStats } from './dashboardStats.js?v=20261229-07';
 import { formatDate, escapeHtml, getStatusClass, showToast } from './utils.js';
 
 const IDLE_TIMEOUT_MS = 10 * 60 * 1000;

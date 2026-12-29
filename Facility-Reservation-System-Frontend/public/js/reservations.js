@@ -12,7 +12,7 @@ import {
   formatPeso,
   isGymnasiumFacility,
   parseGymFeeDetails,
-} from './gymnasiumFees.js?v=20261229-06';
+} from './gymnasiumFees.js?v=20261229-07';
 import {
   buildDateRangeList,
   formatScheduleDate,
@@ -24,7 +24,7 @@ import {
   isDurationMode,
   normalizeScheduleDate,
   normalizeScheduleTime,
-} from './daySchedules.js?v=20261229-06';
+} from './daySchedules.js?v=20261229-07';
 import { escapeHtml, getStatusClass, showToast } from './utils.js';
 
 const API_BASE = window.API_BASE || window.location.origin;

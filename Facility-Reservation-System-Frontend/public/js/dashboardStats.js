@@ -4,7 +4,7 @@ import {
   getDurationModeLabel,
   getReservationDaySchedules,
   getReservationScheduleDays,
-} from './daySchedules.js?v=20261229-06';
+} from './daySchedules.js?v=20261229-07';
 
 const API_BASE = (window.API_BASE || window.location.origin) + '/api';
 
@@ -272,6 +272,7 @@ function renderReservationList(dateKey, reservations) {
   listEl.innerHTML = reservations.map((reservation) => {
     const status = normalizeStatus(reservation.status);
     const facility = escapeHtml(String(getReservationFacility(reservation)));
+    const purpose = String(reservation.purpose || '').trim();
     const dayWindow = getDayWindowForDate(reservation, dateKey);
     const startTime = dayWindow?.startTime || reservation.start_time || '';
     const endTime = dayWindow?.endTime || reservation.end_time || '';
@@ -285,6 +286,11 @@ function renderReservationList(dateKey, reservations) {
         <div class="flex flex-wrap items-start justify-between gap-3">
           <div class="min-w-0">
             <p class="truncate text-base font-bold text-slate-900">${facility}</p>
+            ${
+              purpose
+                ? `<p class="mt-1 text-sm text-slate-600"><span class="font-semibold text-slate-500">Purpose:</span> ${escapeHtml(purpose)}</p>`
+                : ''
+            }
             <p class="mt-1 text-sm text-slate-500">${timeRange}</p>
           </div>
           <span class="${getStatusBadgeClass(status)}">${escapeHtml(status)}</span>
