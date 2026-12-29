@@ -245,8 +245,9 @@ async function getActiveFacilityRows(executor, facility, excludeId = null) {
 }
 
 /**
- * Reschedule every active, non-special reservation that conflicts with the
- * given special event. Must be called with a transaction connection.
+ * Reschedule every active reservation that conflicts with the given special
+ * event, including free-use bookings and other special events. The newly saved
+ * special event takes priority. Must be called with a transaction connection.
  */
 async function applySpecialEventRescheduling(conn, { specialRow, specialDays = [], facilityIsGym = false }) {
   const specialStart = normalizeScheduleDate(specialRow.date_of_use);
@@ -281,22 +282,12 @@ async function applySpecialEventRescheduling(conn, { specialRow, specialDays = [
   const conflictIds = new Set(rawConflicts.map((row) => String(row.res_id)));
   const conflictRows = rows.filter((row) => conflictIds.has(String(row.res_id)));
 
-  const specialConflicts = conflictRows.filter((row) => parseBooleanFlag(row.is_special_event));
-  if (specialConflicts.length) {
-    const first = specialConflicts[0];
-    return {
-      error: `This special event overlaps another special event (${first.special_event_name || first.res_fullname || 'Special event'}). Special events cannot be moved automatically.`,
-    };
-  }
-
   const activeRows = [specialRowForConflicts, ...rows];
-  const targets = conflictRows
-    .filter((row) => !parseBooleanFlag(row.is_special_event))
-    .sort(
-      (a, b) =>
-        String(a.date_of_use).localeCompare(String(b.date_of_use)) ||
-        Number(a.res_id) - Number(b.res_id)
-    );
+  const targets = conflictRows.sort(
+    (a, b) =>
+      String(a.date_of_use).localeCompare(String(b.date_of_use)) ||
+      Number(a.res_id) - Number(b.res_id)
+  );
 
   const moved = [];
 

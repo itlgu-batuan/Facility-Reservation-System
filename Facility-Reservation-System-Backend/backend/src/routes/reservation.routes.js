@@ -177,6 +177,8 @@ async function findConflictingReservations({
         status,
         control_number,
         day_schedules,
+        is_free,
+        free_category,
         COALESCE(is_special_event, 0) AS is_special_event,
         special_event_name
       FROM reservations
@@ -278,6 +280,8 @@ router.get('/availability', async (req, res) => {
           status,
           control_number,
           day_schedules,
+          is_free,
+          free_category,
           COALESCE(is_special_event, 0) AS is_special_event,
           special_event_name
         FROM reservations

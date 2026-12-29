@@ -12,7 +12,7 @@ import {
   formatPeso,
   isGymnasiumFacility,
   parseGymFeeDetails,
-} from './gymnasiumFees.js?v=20261229-04';
+} from './gymnasiumFees.js?v=20261229-05';
 import {
   buildDateRangeList,
   formatScheduleDate,
@@ -24,7 +24,7 @@ import {
   isDurationMode,
   normalizeScheduleDate,
   normalizeScheduleTime,
-} from './daySchedules.js?v=20261229-04';
+} from './daySchedules.js?v=20261229-05';
 import { escapeHtml, getStatusClass, showToast } from './utils.js';
 
 const API_BASE = window.API_BASE || window.location.origin;
@@ -1033,9 +1033,7 @@ function renderAvailabilityStatus() {
       conflictBookings.push(booking);
     }
   });
-  const specialEventConflicts = conflictBookings.filter((booking) => isSpecialReservation(booking));
-  const movableConflicts = conflictBookings.filter((booking) => !isSpecialReservation(booking));
-  const blockedBySpecialOverlap = isSpecial && specialEventConflicts.length > 0;
+  const movableConflicts = conflictBookings;
   box.classList.remove('hidden');
 
   if (hasMissingDayTime) {
@@ -1043,34 +1041,25 @@ function renderAvailabilityStatus() {
       'sm:col-span-2 rounded-xl border border-amber-200 bg-amber-50 p-3 text-xs text-amber-900';
     box.innerHTML =
       '<p class="font-semibold">Set a start and end time for every reservation day above to check availability.</p>';
-  } else if (blockedBySpecialOverlap) {
-    const itemsHtml = specialEventConflicts
-      .map((booking) => {
-        const eventLabel = booking.special_event_name || booking.res_fullname || 'Special event';
-        const range = `${formatShortScheduleDate(booking.date_of_use)} – ${formatShortScheduleDate(booking.end_date_of_use || booking.date_of_use)}`;
-        return `<span class="inline-flex items-center gap-1.5 rounded-lg bg-rose-100 px-2.5 py-1 text-[11px] font-semibold text-rose-800 ring-1 ring-inset ring-rose-300"><span>${escapeHtml(eventLabel)}</span><span class="opacity-75">${escapeHtml(range)}</span></span>`;
-      })
-      .join('');
-    box.className =
-      'sm:col-span-2 rounded-xl border border-rose-200 bg-rose-50 p-3 text-xs text-rose-800';
-    box.innerHTML = `
-      <p class="font-bold">This special event overlaps another special event:</p>
-      <div class="mt-2 flex flex-wrap gap-1.5">${itemsHtml}</div>
-      <p class="mt-1.5 font-medium">Special events cannot be moved automatically. Choose different dates or edit the other special event first.</p>
-    `;
   } else if (isSpecial && movableConflicts.length > 0) {
     const movableCount = movableConflicts.length;
     const itemsHtml = movableConflicts
       .map((booking) => {
         const range = `${formatShortScheduleDate(booking.date_of_use)} – ${formatShortScheduleDate(booking.end_date_of_use || booking.date_of_use)}`;
-        return `<span class="inline-flex items-center gap-1.5 rounded-lg bg-white px-2.5 py-1 text-[11px] font-semibold text-violet-800 ring-1 ring-inset ring-violet-200"><span>${escapeHtml(booking.res_fullname || 'Reservation')}</span><span class="opacity-75">${escapeHtml(range)}</span></span>`;
+        const tags = [];
+        if (isReservationFree(booking)) tags.push('Free Gym Rental');
+        if (isSpecialReservation(booking)) tags.push('Special Event');
+        const tagHtml = tags.length
+          ? `<span class="rounded-md bg-violet-50 px-1.5 py-0.5 text-[10px] font-bold text-violet-700 ring-1 ring-inset ring-violet-200">${escapeHtml(tags.join(' · '))}</span>`
+          : '';
+        return `<span class="inline-flex items-center gap-1.5 rounded-lg bg-white px-2.5 py-1 text-[11px] font-semibold text-violet-800 ring-1 ring-inset ring-violet-200"><span>${escapeHtml(booking.res_fullname || 'Reservation')}</span>${tagHtml}<span class="opacity-75">${escapeHtml(range)}</span></span>`;
       })
       .join('');
     box.className =
       'sm:col-span-2 rounded-xl border border-violet-200 bg-violet-50 p-3 text-xs text-violet-900';
     box.innerHTML = `
       <p class="font-bold">Special event priority: ${movableCount} overlapping reservation${movableCount === 1 ? '' : 's'} will be moved after this event.</p>
-      <p class="mt-1 text-[11px] font-medium">When this event ends on ${escapeHtml(formatTableDate(endDateOfUse))}, ${movableCount === 1 ? 'the booking' : 'these bookings'} will be moved to the next available dates using the remaining scheduled days.</p>
+      <p class="mt-1 text-[11px] font-medium">When this event ends on ${escapeHtml(formatTableDate(endDateOfUse))}, ${movableCount === 1 ? 'the booking' : 'these bookings'} — including Free Gym Rental and other special-event bookings — will be moved to the next available dates using their remaining scheduled days.</p>
       <div class="mt-2 flex flex-wrap gap-1.5">${itemsHtml}</div>
     `;
   } else if (bookings.length === 0) {
@@ -1120,11 +1109,6 @@ function renderAvailabilityStatus() {
   } else if (hasInvalidDayRange) {
     const label = invalidDayDates.map((date) => formatScheduleDate(date)).join(', ');
     setModalError(`End time must be later than start time on ${label}.`);
-  } else if (blockedBySpecialOverlap) {
-    const first = specialEventConflicts[0];
-    setModalError(
-      `This special event overlaps another special event (${first.special_event_name || first.res_fullname || 'Special event'}). Special events cannot be moved automatically.`
-    );
   } else if (hasConflict && !isSpecial) {
     const first = conflicts[0];
     setModalError(
@@ -1139,7 +1123,7 @@ function renderAvailabilityStatus() {
       hasInvalidDayRange ||
       hasMissingDayTime ||
       Boolean(dateError) ||
-      (isSpecial ? blockedBySpecialOverlap : hasConflict);
+      (hasConflict && !isSpecial);
     saveBtn.disabled = blocked;
     saveBtn.classList.toggle('opacity-50', blocked);
     saveBtn.classList.toggle('cursor-not-allowed', blocked);
