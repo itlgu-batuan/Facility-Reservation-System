@@ -11,10 +11,10 @@
     <script src="./js/config.js"></script>
     <script src="./js/tailwind-cdn.js"></script>
     <link rel="stylesheet" href="./css/styles.css">
-    <link rel="stylesheet" href="./css/ui-theme.css?v=20261229-02">
-    <script type="module" defer src="js/dashboard.js?v=20261229-02"></script>
+    <link rel="stylesheet" href="./css/ui-theme.css?v=20261229-03">
+    <script type="module" defer src="js/dashboard.js?v=20261229-03"></script>
     <script src="./js/uiMotion.js"></script>
-    <script src="./js/receiptLetter.js?v=20261229-02"></script>
+    <script src="./js/receiptLetter.js?v=20261229-03"></script>
   </head>
   <body class="dashboard-body text-slate-900" data-page="reservations">
     <div id="appShell" class="dashboard-shell">
@@ -241,6 +241,28 @@
             </div>
 
             <div id="dailyScheduleSection" class="hidden sm:col-span-2 rounded-xl border border-slate-200 bg-slate-50/80 p-4"></div>
+
+            <div id="newResSpecialSection" class="sm:col-span-2 rounded-xl border border-violet-200 bg-violet-50/70 p-4">
+              <label class="flex cursor-pointer items-start gap-3">
+                <input id="newResIsSpecial" type="checkbox" class="mt-0.5 h-4 w-4 rounded border-slate-300 text-violet-600 focus:ring-violet-500">
+                <span>
+                  <span class="block text-sm font-bold text-slate-900">Special / Important Event</span>
+                  <span class="mt-0.5 block text-xs font-medium text-slate-600">For government events or other important activities. This event takes priority: any existing reservation that overlaps it on the same facility will be automatically moved to the next available dates after this event.</span>
+                </span>
+              </label>
+
+              <div id="newResSpecialDetails" class="mt-3 hidden">
+                <label class="mb-1.5 block text-xs font-bold uppercase tracking-wide text-slate-600" for="newResSpecialName">Important Event Name / Details <span class="text-rose-500">*</span></label>
+                <input id="newResSpecialName" type="text" list="specialEventSuggestions" maxlength="255" placeholder="e.g. Government Event — Barangay Assembly" class="w-full rounded-xl border border-slate-200 bg-white px-3.5 py-2.5 text-sm outline-none transition placeholder:text-slate-400 focus:border-violet-500 focus:ring-4 focus:ring-violet-100">
+                <datalist id="specialEventSuggestions">
+                  <option value="Government Event"></option>
+                  <option value="Public School Event"></option>
+                  <option value="Community Event"></option>
+                  <option value="Emergency / Disaster Response"></option>
+                </datalist>
+                <p class="mt-1 text-[11px] font-medium text-slate-500">Type the name or type of the important event. Conflicting bookings on this facility are moved based on their remaining days from the event start.</p>
+              </div>
+            </div>
 
             <div id="newResFreePackageSection" class="hidden sm:col-span-2 rounded-xl border border-emerald-200 bg-emerald-50/70 p-4">
               <label class="flex cursor-pointer items-start gap-3">

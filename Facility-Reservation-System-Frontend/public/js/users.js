@@ -341,6 +341,10 @@ async function editUser(id) {
 }
 
 document.addEventListener('click', (e) => {
+  // This page-level handler lives in a module loaded on every dashboard page;
+  // ignore clicks when the Users table is not part of the current page.
+  if (!document.getElementById('usersTableBody')) return;
+
   const toggleBtn = e.target.closest('.toggle-row-password');
   if (toggleBtn) {
     const cell = toggleBtn.parentElement;

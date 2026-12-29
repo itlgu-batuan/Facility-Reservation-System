@@ -6,6 +6,7 @@ const {
   findScheduleConflicts,
   buildConflictMessage,
 } = require('../utils/reservationSchedule');
+const { applySpecialEventRescheduling } = require('../utils/reservationReschedule');
 
 // ===============================
 // DATE & TIME HELPERS
@@ -94,6 +95,29 @@ function normalizeReservationStatus(status) {
   return String(status || 'pending').trim() || 'pending';
 }
 
+function isActiveReservationStatus(status) {
+  const normalized = String(status || '').trim().toLowerCase();
+  return normalized === 'pending' || normalized === 'approved for payment' || normalized === 'confirmed';
+}
+
+function normalizeSpecialFields({ is_special_event, special_event_name }) {
+  const isSpecial = parseBooleanFlag(is_special_event);
+  if (!isSpecial) {
+    return { isSpecial: false, specialEventName: null, error: '' };
+  }
+
+  const specialEventName = String(special_event_name || '').trim().slice(0, 255);
+  if (!specialEventName) {
+    return {
+      isSpecial: true,
+      specialEventName: null,
+      error: 'Please enter the name of the special/important event.'
+    };
+  }
+
+  return { isSpecial: true, specialEventName, error: '' };
+}
+
 function todayISO() {
   const d = new Date();
   const y = d.getFullYear();
@@ -128,6 +152,7 @@ async function findConflictingReservations({
   endTime,
   daySchedules = [],
   excludeId = null,
+  executor = db,
 }) {
   const rangeEnd = endDateOfUse || dateOfUse;
   // Legacy rows have no end_date column value; treat them as single-day.
@@ -140,7 +165,7 @@ async function findConflictingReservations({
     params.push(excludeId);
   }
 
-  const [rows] = await db.query(
+  const [rows] = await executor.query(
     `
       SELECT
         res_id,
@@ -151,7 +176,9 @@ async function findConflictingReservations({
         end_time,
         status,
         control_number,
-        day_schedules
+        day_schedules,
+        COALESCE(is_special_event, 0) AS is_special_event,
+        special_event_name
       FROM reservations
       WHERE LOWER(TRIM(res_facility)) = LOWER(TRIM(?))
         AND date_of_use <= ?
@@ -200,7 +227,9 @@ router.get('/', async (req, res) => {
         total_fee,
         is_free,
         free_category,
-        free_reason
+        free_reason,
+        COALESCE(is_special_event, 0) AS is_special_event,
+        special_event_name
       FROM reservations
       WHERE ${isArchivedList ? "LOWER(TRIM(status)) = 'archived'" : `LOWER(TRIM(status)) IN (
         'pending',
@@ -248,7 +277,9 @@ router.get('/availability', async (req, res) => {
           end_time,
           status,
           control_number,
-          day_schedules
+          day_schedules,
+          COALESCE(is_special_event, 0) AS is_special_event,
+          special_event_name
         FROM reservations
         WHERE LOWER(TRIM(res_facility)) = LOWER(TRIM(?))
           AND date_of_use <= ?
@@ -416,7 +447,9 @@ router.post('/', async (req, res) => {
       total_fee,
       is_free,
       free_category,
-      free_reason
+      free_reason,
+      is_special_event,
+      special_event_name
     } = req.body;
 
     const validationError = validateReservationInput(req.body);
@@ -432,6 +465,13 @@ router.post('/', async (req, res) => {
       return res.status(400).json({
         success: false,
         message: free.error
+      });
+    }
+    const special = normalizeSpecialFields({ is_special_event, special_event_name });
+    if (special.error) {
+      return res.status(400).json({
+        success: false,
+        message: special.error
       });
     }
     const safeStatus = normalizeReservationStatus(status);
@@ -472,26 +512,8 @@ router.post('/', async (req, res) => {
       });
     }
 
-    if (!isInactiveStatus(safeStatus)) {
-      const conflicts = await findConflictingReservations({
-        facility: res_facility,
-        dateOfUse: safeDate,
-        endDateOfUse: safeEndDate,
-        startTime: safeStart,
-        endTime: safeEnd,
-        daySchedules
-      });
-
-      if (conflicts.length > 0) {
-        return res.status(409).json({
-          success: false,
-          conflict: true,
-          conflicts,
-          message: buildConflictMessage(conflicts)
-        });
-      }
-    }
-
+    const activeReservation = isActiveReservationStatus(safeStatus);
+    const facilityIsGym = isGymnasiumFacilityName(res_facility);
     const serializedGymFee =
       gym_fee_details === undefined || gym_fee_details === null
         ? null
@@ -501,60 +523,134 @@ router.post('/', async (req, res) => {
     const serializedDaySchedules = hasDaySchedules ? JSON.stringify(daySchedules) : null;
     const safeTotalFee = total_fee !== undefined ? (Number(total_fee) || 0) : getPayloadTotalFee(gym_fee_details);
 
-    const [result] = await db.query(
-      `
-        INSERT INTO reservations
-        (
+    const conn = await db.getConnection();
+    let rescheduled = [];
+    try {
+      await conn.beginTransaction();
+
+      if (activeReservation && !special.isSpecial) {
+        const conflicts = await findConflictingReservations({
+          facility: res_facility,
+          dateOfUse: safeDate,
+          endDateOfUse: safeEndDate,
+          startTime: safeStart,
+          endTime: safeEnd,
+          daySchedules,
+          executor: conn
+        });
+
+        if (conflicts.length > 0) {
+          await conn.rollback();
+          return res.status(409).json({
+            success: false,
+            conflict: true,
+            conflicts,
+            message: buildConflictMessage(conflicts)
+          });
+        }
+      }
+
+      const [result] = await conn.query(
+        `
+          INSERT INTO reservations
+          (
+            res_fullname,
+            contact,
+            res_facility,
+            purpose,
+            date_of_use,
+            end_date,
+            start_time,
+            end_time,
+            status,
+            gym_fee_details,
+            day_schedules,
+            total_fee,
+            is_free,
+            free_category,
+            free_reason,
+            is_special_event,
+            special_event_name
+          )
+          VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        `,
+        [
           res_fullname,
           contact,
           res_facility,
           purpose,
-          date_of_use,
-          end_date,
-          start_time,
-          end_time,
-          status,
-          gym_fee_details,
-          day_schedules,
-          total_fee,
-          is_free,
-          free_category,
-          free_reason
-        )
-        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-      `,
-      [
-        res_fullname,
-        contact,
-        res_facility,
-        purpose,
-        safeDate,
-        safeEndDate,
-        safeStart,
-        safeEnd,
-        safeStatus,
-        serializedGymFee,
-        serializedDaySchedules,
-        safeTotalFee,
-        free.isFree ? 1 : 0,
-        free.freeCategory,
-        free.freeReason
-      ]
-    );
+          safeDate,
+          safeEndDate,
+          safeStart,
+          safeEnd,
+          safeStatus,
+          serializedGymFee,
+          serializedDaySchedules,
+          safeTotalFee,
+          free.isFree ? 1 : 0,
+          free.freeCategory,
+          free.freeReason,
+          special.isSpecial ? 1 : 0,
+          special.specialEventName
+        ]
+      );
 
-    const controlNumber =
-      `${datePrefix}-${String(result.insertId).padStart(4, '0')}`;
+      const controlNumber =
+        `${datePrefix}-${String(result.insertId).padStart(4, '0')}`;
 
-    await db.query(
-      `UPDATE reservations SET control_number = ? WHERE res_id = ?`,
-      [controlNumber, result.insertId]
-    );
+      await conn.query(
+        `UPDATE reservations SET control_number = ? WHERE res_id = ?`,
+        [controlNumber, result.insertId]
+      );
 
-    res.json({
-      success: true,
-      res_id: result.insertId,
-      control_number: controlNumber
-    });
+      if (activeReservation && special.isSpecial) {
+        const specialRow = {
+          res_id: result.insertId,
+          res_fullname,
+          res_facility,
+          date_of_use: safeDate,
+          end_date_of_use: safeEndDate,
+          start_time: safeStart,
+          end_time: safeEnd,
+          day_schedules: serializedDaySchedules,
+          is_special_event: 1,
+          special_event_name: special.specialEventName
+        };
+        const priorityResult = await applySpecialEventRescheduling(conn, {
+          specialRow,
+          specialDays: daySchedules,
+          facilityIsGym
+        });
+
+        if (priorityResult.error) {
+          await conn.rollback();
+          return res.status(409).json({
+            success: false,
+            conflict: true,
+            message: priorityResult.error
+          });
+        }
+        rescheduled = priorityResult.moved || [];
+      }
+
+      await conn.commit();
+
+      return res.json({
+        success: true,
+        res_id: result.insertId,
+        control_number: controlNumber,
+        rescheduled
+      });
+    } catch (err) {
+      try {
+        await conn.rollback();
+      } catch {
+        // Transaction may already be closed.
+      }
+      throw err;
+    } finally {
+      conn.release();
+    }
   } catch (err) {
     res.status(500).json({
       success: false,
@@ -583,7 +679,9 @@ router.put('/:id', async (req, res) => {
       total_fee,
       is_free,
       free_category,
-      free_reason
+      free_reason,
+      is_special_event,
+      special_event_name
     } = req.body;
 
     const validationError = validateReservationInput(req.body);
@@ -595,7 +693,7 @@ router.put('/:id', async (req, res) => {
     }
 
     const [existingRows] = await db.query(
-      'SELECT is_free, free_category, free_reason, total_fee, day_schedules FROM reservations WHERE res_id = ?',
+      'SELECT is_free, free_category, free_reason, total_fee, day_schedules, is_special_event, special_event_name FROM reservations WHERE res_id = ?',
       [req.params.id]
     );
     if (!existingRows.length) {
@@ -622,6 +720,27 @@ router.put('/:id', async (req, res) => {
         message: submittedFree.error
       });
     }
+
+    const existingIsSpecial = parseBooleanFlag(existing.is_special_event);
+    const hasSpecialUpdate = is_special_event !== undefined || special_event_name !== undefined;
+    const effectiveIsSpecial = is_special_event !== undefined ? parseBooleanFlag(is_special_event) : existingIsSpecial;
+    const submittedSpecial = hasSpecialUpdate
+      ? normalizeSpecialFields({
+          is_special_event: effectiveIsSpecial,
+          special_event_name: special_event_name !== undefined ? special_event_name : existing.special_event_name
+        })
+      : {
+          isSpecial: existingIsSpecial,
+          specialEventName: existing.special_event_name || null,
+          error: ''
+        };
+    if (submittedSpecial.error) {
+      return res.status(400).json({
+        success: false,
+        message: submittedSpecial.error
+      });
+    }
+    const effectiveSpecialName = submittedSpecial.isSpecial ? submittedSpecial.specialEventName : null;
 
     const effectiveFreeCategory = submittedFree ? submittedFree.freeCategory : (existing.free_category || null);
     const effectiveFreeReason = submittedFree ? submittedFree.freeReason : (existing.free_reason || null);
@@ -679,27 +798,7 @@ router.put('/:id', async (req, res) => {
       });
     }
 
-    if (!isInactiveStatus(safeStatus)) {
-      const conflicts = await findConflictingReservations({
-        facility: res_facility,
-        dateOfUse: safeDate,
-        endDateOfUse: safeEndDate,
-        startTime: safeStart,
-        endTime: safeEnd,
-        daySchedules,
-        excludeId: req.params.id
-      });
-
-      if (conflicts.length > 0) {
-        return res.status(409).json({
-          success: false,
-          conflict: true,
-          conflicts,
-          message: buildConflictMessage(conflicts)
-        });
-      }
-    }
-
+    const activeReservation = isActiveReservationStatus(safeStatus);
     const hasGymUpdate = gym_fee_details !== undefined;
     const serializedGymFee =
       gym_fee_details === undefined || gym_fee_details === null
@@ -714,52 +813,127 @@ router.put('/:id', async (req, res) => {
       ? (Number(total_fee) || 0)
       : (gym_fee_details !== undefined ? getPayloadTotalFee(gym_fee_details) : (Number(existing.total_fee) || 0));
 
-    await db.query(
-      `
-        UPDATE reservations
-        SET res_fullname = ?,
-            contact = ?,
-            res_facility = ?,
-            purpose = ?,
-            date_of_use = ?,
-            end_date = ?,
-            start_time = ?,
-            end_time = ?,
-            status = ?,
-            gym_fee_details = IF(?, ?, gym_fee_details),
-            day_schedules = IF(?, ?, day_schedules),
-            total_fee = ?,
-            is_free = ?,
-            free_category = ?,
-            free_reason = ?
-        WHERE res_id = ?
-      `,
-      [
-        res_fullname,
-        contact,
-        res_facility,
-        purpose,
-        safeDate,
-        safeEndDate,
-        safeStart,
-        safeEnd,
-        safeStatus,
-        hasGymUpdate ? 1 : 0,
-        serializedGymFee,
-        hasDaySchedulesUpdate ? 1 : 0,
-        serializedDaySchedules,
-        safeTotalFee,
-        effectiveIsFree ? 1 : 0,
-        effectiveFreeCategory,
-        effectiveFreeReason,
-        req.params.id
-      ]
-    );
+    const conn = await db.getConnection();
+    let rescheduled = [];
+    try {
+      await conn.beginTransaction();
 
-    res.json({
-      success: true,
-      message: 'Reservation updated'
-    });
+      if (activeReservation && !submittedSpecial.isSpecial) {
+        const conflicts = await findConflictingReservations({
+          facility: res_facility,
+          dateOfUse: safeDate,
+          endDateOfUse: safeEndDate,
+          startTime: safeStart,
+          endTime: safeEnd,
+          daySchedules,
+          excludeId: req.params.id,
+          executor: conn
+        });
+
+        if (conflicts.length > 0) {
+          await conn.rollback();
+          return res.status(409).json({
+            success: false,
+            conflict: true,
+            conflicts,
+            message: buildConflictMessage(conflicts)
+          });
+        }
+      }
+
+      await conn.query(
+        `
+          UPDATE reservations
+          SET res_fullname = ?,
+              contact = ?,
+              res_facility = ?,
+              purpose = ?,
+              date_of_use = ?,
+              end_date = ?,
+              start_time = ?,
+              end_time = ?,
+              status = ?,
+              gym_fee_details = IF(?, ?, gym_fee_details),
+              day_schedules = IF(?, ?, day_schedules),
+              total_fee = ?,
+              is_free = ?,
+              free_category = ?,
+              free_reason = ?,
+              is_special_event = ?,
+              special_event_name = ?
+          WHERE res_id = ?
+        `,
+        [
+          res_fullname,
+          contact,
+          res_facility,
+          purpose,
+          safeDate,
+          safeEndDate,
+          safeStart,
+          safeEnd,
+          safeStatus,
+          hasGymUpdate ? 1 : 0,
+          serializedGymFee,
+          hasDaySchedulesUpdate ? 1 : 0,
+          serializedDaySchedules,
+          safeTotalFee,
+          effectiveIsFree ? 1 : 0,
+          effectiveFreeCategory,
+          effectiveFreeReason,
+          submittedSpecial.isSpecial ? 1 : 0,
+          effectiveSpecialName,
+          req.params.id
+        ]
+      );
+
+      if (activeReservation && submittedSpecial.isSpecial) {
+        const specialRow = {
+          res_id: req.params.id,
+          res_fullname,
+          res_facility,
+          date_of_use: safeDate,
+          end_date_of_use: safeEndDate,
+          start_time: safeStart,
+          end_time: safeEnd,
+          day_schedules: hasDaySchedules ? JSON.stringify(daySchedules) : null,
+          is_special_event: 1,
+          special_event_name: effectiveSpecialName
+        };
+        const priorityResult = await applySpecialEventRescheduling(conn, {
+          specialRow,
+          specialDays: daySchedules,
+          facilityIsGym
+        });
+
+        if (priorityResult.error) {
+          await conn.rollback();
+          return res.status(409).json({
+            success: false,
+            conflict: true,
+            message: priorityResult.error
+          });
+        }
+        rescheduled = priorityResult.moved || [];
+      }
+
+      await conn.commit();
+
+      return res.json({
+        success: true,
+        message: 'Reservation updated',
+        rescheduled
+      });
+    } catch (err) {
+      try {
+        await conn.rollback();
+      } catch {
+        // Transaction may already be closed.
+      }
+      throw err;
+    } finally {
+      conn.release();
+    }
   } catch (err) {
     res.status(500).json({
       success: false,

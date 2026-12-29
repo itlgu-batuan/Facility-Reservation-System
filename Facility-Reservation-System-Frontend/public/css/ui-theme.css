@@ -708,6 +708,20 @@ html[data-theme="dark"] #newResFreePackageSection {
   background-color: rgba(16, 185, 129, 0.1) !important;
   border-color: rgba(52, 211, 153, 0.35) !important;
 }
+/* Special / Important Event panel (dark): same treatment for violet tints. */
+html[data-theme="dark"] #newResSpecialSection {
+  background-color: rgba(139, 92, 246, 0.12) !important;
+  border-color: rgba(167, 139, 250, 0.4) !important;
+}
+html[data-theme="dark"] .border-violet-200 {
+  border-color: rgba(167, 139, 250, 0.35) !important;
+}
+html[data-theme="dark"] .text-violet-900 {
+  color: #ddd6fe !important;
+}
+html[data-theme="dark"] .text-violet-800 {
+  color: #c4b5fd !important;
+}
 html[data-theme="dark"] [class~="bg-emerald-50/70"] {
   background-color: rgba(16, 185, 129, 0.1) !important;
 }

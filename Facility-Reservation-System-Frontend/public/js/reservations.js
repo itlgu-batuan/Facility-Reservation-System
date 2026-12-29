@@ -12,7 +12,7 @@ import {
   formatPeso,
   isGymnasiumFacility,
   parseGymFeeDetails,
-} from './gymnasiumFees.js?v=20261229-02';
+} from './gymnasiumFees.js?v=20261229-03';
 import {
   buildDateRangeList,
   formatScheduleDate,
@@ -24,7 +24,7 @@ import {
   isDurationMode,
   normalizeScheduleDate,
   normalizeScheduleTime,
-} from './daySchedules.js?v=20261229-02';
+} from './daySchedules.js?v=20261229-03';
 import { escapeHtml, getStatusClass, showToast } from './utils.js';
 
 const API_BASE = window.API_BASE || window.location.origin;
@@ -75,8 +75,22 @@ function isReservationFree(reservation) {
   return parseFlag(reservation?.is_free);
 }
 
+function isSpecialReservation(reservation) {
+  return parseFlag(reservation?.is_special_event);
+}
+
 function isFreeChecked() {
   return Boolean(document.getElementById('newResIsFree')?.checked);
+}
+
+function isSpecialChecked() {
+  return Boolean(document.getElementById('newResIsSpecial')?.checked);
+}
+
+function syncSpecialEventUi() {
+  const checkbox = document.getElementById('newResIsSpecial');
+  const details = document.getElementById('newResSpecialDetails');
+  details?.classList.toggle('hidden', !checkbox?.checked);
 }
 
 function updateFreeReasonRequirement() {
@@ -1009,6 +1023,19 @@ function renderAvailabilityStatus() {
   });
 
   const hasConflict = conflicts.length > 0;
+  const isSpecial = isSpecialChecked();
+  const conflictBookings = [];
+  const seenConflictIds = new Set();
+  conflicts.forEach(({ booking }) => {
+    const key = String(booking.res_id);
+    if (!seenConflictIds.has(key)) {
+      seenConflictIds.add(key);
+      conflictBookings.push(booking);
+    }
+  });
+  const specialEventConflicts = conflictBookings.filter((booking) => isSpecialReservation(booking));
+  const movableConflicts = conflictBookings.filter((booking) => !isSpecialReservation(booking));
+  const blockedBySpecialOverlap = isSpecial && specialEventConflicts.length > 0;
   box.classList.remove('hidden');
 
   if (hasMissingDayTime) {
@@ -1016,6 +1043,36 @@ function renderAvailabilityStatus() {
       'sm:col-span-2 rounded-xl border border-amber-200 bg-amber-50 p-3 text-xs text-amber-900';
     box.innerHTML =
       '<p class="font-semibold">Set a start and end time for every reservation day above to check availability.</p>';
+  } else if (blockedBySpecialOverlap) {
+    const itemsHtml = specialEventConflicts
+      .map((booking) => {
+        const eventLabel = booking.special_event_name || booking.res_fullname || 'Special event';
+        const range = `${formatShortScheduleDate(booking.date_of_use)} – ${formatShortScheduleDate(booking.end_date_of_use || booking.date_of_use)}`;
+        return `<span class="inline-flex items-center gap-1.5 rounded-lg bg-rose-100 px-2.5 py-1 text-[11px] font-semibold text-rose-800 ring-1 ring-inset ring-rose-300"><span>${escapeHtml(eventLabel)}</span><span class="opacity-75">${escapeHtml(range)}</span></span>`;
+      })
+      .join('');
+    box.className =
+      'sm:col-span-2 rounded-xl border border-rose-200 bg-rose-50 p-3 text-xs text-rose-800';
+    box.innerHTML = `
+      <p class="font-bold">This special event overlaps another special event:</p>
+      <div class="mt-2 flex flex-wrap gap-1.5">${itemsHtml}</div>
+      <p class="mt-1.5 font-medium">Special events cannot be moved automatically. Choose different dates or edit the other special event first.</p>
+    `;
+  } else if (isSpecial && movableConflicts.length > 0) {
+    const movableCount = movableConflicts.length;
+    const itemsHtml = movableConflicts
+      .map((booking) => {
+        const range = `${formatShortScheduleDate(booking.date_of_use)} – ${formatShortScheduleDate(booking.end_date_of_use || booking.date_of_use)}`;
+        return `<span class="inline-flex items-center gap-1.5 rounded-lg bg-white px-2.5 py-1 text-[11px] font-semibold text-violet-800 ring-1 ring-inset ring-violet-200"><span>${escapeHtml(booking.res_fullname || 'Reservation')}</span><span class="opacity-75">${escapeHtml(range)}</span></span>`;
+      })
+      .join('');
+    box.className =
+      'sm:col-span-2 rounded-xl border border-violet-200 bg-violet-50 p-3 text-xs text-violet-900';
+    box.innerHTML = `
+      <p class="font-bold">Special event priority: ${movableCount} overlapping reservation${movableCount === 1 ? '' : 's'} will be moved after this event.</p>
+      <p class="mt-1 text-[11px] font-medium">When this event ends on ${escapeHtml(formatTableDate(endDateOfUse))}, ${movableCount === 1 ? 'the booking' : 'these bookings'} will be moved to the next available dates using the remaining scheduled days.</p>
+      <div class="mt-2 flex flex-wrap gap-1.5">${itemsHtml}</div>
+    `;
   } else if (bookings.length === 0) {
     box.className =
       'sm:col-span-2 rounded-xl border border-emerald-200 bg-emerald-50 p-3 text-xs text-emerald-800';
@@ -1063,7 +1120,12 @@ function renderAvailabilityStatus() {
   } else if (hasInvalidDayRange) {
     const label = invalidDayDates.map((date) => formatScheduleDate(date)).join(', ');
     setModalError(`End time must be later than start time on ${label}.`);
-  } else if (hasConflict) {
+  } else if (blockedBySpecialOverlap) {
+    const first = specialEventConflicts[0];
+    setModalError(
+      `This special event overlaps another special event (${first.special_event_name || first.res_fullname || 'Special event'}). Special events cannot be moved automatically.`
+    );
+  } else if (hasConflict && !isSpecial) {
     const first = conflicts[0];
     setModalError(
       `Time slot unavailable: conflicts with an existing ${String(first.booking.status || '').toLowerCase()} reservation (${formatTime12(first.window.startTime)} – ${formatTime12(first.window.endTime)}) on ${formatScheduleDate(first.day.date)}.`
@@ -1074,10 +1136,10 @@ function renderAvailabilityStatus() {
 
   if (saveBtn) {
     const blocked =
-      hasConflict ||
       hasInvalidDayRange ||
       hasMissingDayTime ||
-      Boolean(dateError);
+      Boolean(dateError) ||
+      (isSpecial ? blockedBySpecialOverlap : hasConflict);
     saveBtn.disabled = blocked;
     saveBtn.classList.toggle('opacity-50', blocked);
     saveBtn.classList.toggle('cursor-not-allowed', blocked);
@@ -1217,6 +1279,8 @@ export async function renderReservationsTable() {
       isReservationFree(reservation) ? 'free package free rental free' : '',
       reservation.free_category,
       reservation.free_reason,
+      isSpecialReservation(reservation) ? 'special important priority event' : '',
+      reservation.special_event_name,
     ]
       .join(' ')
       .toLowerCase()
@@ -1245,7 +1309,10 @@ export async function renderReservationsTable() {
     .map((reservation) => {
       return `
       <tr class="table-row">
-        <td class="px-3.5 py-3.5 align-top text-sm font-semibold text-slate-800 whitespace-nowrap">${escapeHtml(reservation.res_fullname || '—')}</td>
+        <td class="px-3.5 py-3.5 align-top text-sm font-semibold text-slate-800 whitespace-nowrap">
+          <span class="block">${escapeHtml(reservation.res_fullname || '—')}</span>
+          ${isSpecialReservation(reservation) ? `<span class="mt-1 inline-flex max-w-[120px] items-center gap-1 rounded-full bg-violet-50 px-2 py-0.5 text-[10px] font-bold text-violet-700 ring-1 ring-inset ring-violet-200" title="${escapeHtml(reservation.special_event_name || 'Special event')}"><span aria-hidden="true">★</span><span class="min-w-0 truncate">${escapeHtml(reservation.special_event_name || 'Special Event')}</span></span>` : ''}
+        </td>
         <td class="px-3.5 py-3.5 align-top text-sm font-medium text-slate-700 whitespace-nowrap">${escapeHtml(reservation.res_facility || '—')}</td>
         <td class="px-3.5 py-3.5 align-top text-sm text-slate-600 max-w-[160px] truncate" title="${escapeHtml(reservation.purpose || '')}">${escapeHtml(reservation.purpose || '—')}</td>
         <td class="px-3.5 py-3.5 align-top text-sm text-slate-700">${getReservationDateCell(reservation)}</td>
@@ -1329,7 +1396,7 @@ function resetReservationForm() {
   const title = document.getElementById('reservationModalTitle');
   if (title) title.textContent = 'Add New Reservation';
 
-  ['newResName', 'newResContact', 'newResFacility', 'newResPurpose', 'newResDate', 'newResEndDate', 'newResStart', 'newResEnd', 'newResControlNumber', 'newResFreeReason']
+  ['newResName', 'newResContact', 'newResFacility', 'newResPurpose', 'newResDate', 'newResEndDate', 'newResStart', 'newResEnd', 'newResControlNumber', 'newResFreeReason', 'newResSpecialName']
     .forEach((id) => {
       const el = document.getElementById(id);
       if (el) el.value = '';
@@ -1337,6 +1404,10 @@ function resetReservationForm() {
 
   const freeCheckbox = document.getElementById('newResIsFree');
   if (freeCheckbox) freeCheckbox.checked = false;
+
+  const specialCheckbox = document.getElementById('newResIsSpecial');
+  if (specialCheckbox) specialCheckbox.checked = false;
+  syncSpecialEventUi();
 
   const freeCategoryEl = document.getElementById('newResFreeCategory');
   if (freeCategoryEl) freeCategoryEl.value = freeCategoryEl.options[0]?.value || 'Government Event';
@@ -1362,6 +1433,10 @@ async function saveReservation() {
   const isFree = isFreeChecked() && isGym;
   const freeCategory = isFree ? (document.getElementById('newResFreeCategory')?.value || '').trim() : null;
   const freeReason = isFree ? (document.getElementById('newResFreeReason')?.value || '').trim() : null;
+  const isSpecial = isSpecialChecked();
+  const specialEventName = isSpecial
+    ? (document.getElementById('newResSpecialName')?.value || '').trim()
+    : '';
   const selectedStatus = document.getElementById('newResStatus').value;
 
   syncDaySchedulesFromInputs();
@@ -1387,6 +1462,8 @@ async function saveReservation() {
     is_free: isFree ? 1 : 0,
     free_category: isFree ? freeCategory : null,
     free_reason: isFree ? (freeReason || null) : null,
+    is_special_event: isSpecial ? 1 : 0,
+    special_event_name: isSpecial ? (specialEventName || null) : null,
   };
 
   if (daySchedules.length) {
@@ -1444,6 +1521,14 @@ async function saveReservation() {
     setModalError(msg);
     showToast(msg, 'error');
     document.getElementById('newResPurpose')?.focus();
+    return;
+  }
+
+  if (isSpecial && !specialEventName) {
+    const msg = 'Please enter the name of the special/important event.';
+    setModalError(msg);
+    showToast(msg, 'error');
+    document.getElementById('newResSpecialName')?.focus();
     return;
   }
 
@@ -1526,7 +1611,26 @@ async function saveReservation() {
     );
     saveAddonSelection(addonSelectionKey, collectSelectedAddonIds('reservationAddonsList'));
 
-    showToast('Reservation saved successfully.', 'success');
+    const rescheduled = Array.isArray(result.rescheduled) ? result.rescheduled : [];
+    if (rescheduled.length) {
+      const movedSummary = rescheduled
+        .slice(0, 3)
+        .map((entry) => {
+          const who = entry.res_fullname || 'Reservation';
+          const from = `${formatShortScheduleDate(entry.previous_start)} – ${formatShortScheduleDate(entry.previous_end)}`;
+          const to = `${formatShortScheduleDate(entry.new_start)} – ${formatShortScheduleDate(entry.new_end)}`;
+          return `${who}: ${from} → ${to}`;
+        })
+        .join('; ');
+      const extra = rescheduled.length > 3 ? `; +${rescheduled.length - 3} more` : '';
+      showToast(
+        `Special event saved. Moved ${rescheduled.length} conflicting booking${rescheduled.length === 1 ? '' : 's'} — ${movedSummary}${extra}`,
+        'success',
+        8000
+      );
+    } else {
+      showToast('Reservation saved successfully.', 'success');
+    }
 
     const modal = document.getElementById('addReservationModal');
     modal.classList.add('hidden');
@@ -1620,7 +1724,13 @@ async function editReservation(id) {
   const freeReasonEl = document.getElementById('newResFreeReason');
   if (freeReasonEl) freeReasonEl.value = reservation.free_reason ?? '';
 
+  const specialCheckbox = document.getElementById('newResIsSpecial');
+  if (specialCheckbox) specialCheckbox.checked = isSpecialReservation(reservation);
+  const specialNameEl = document.getElementById('newResSpecialName');
+  if (specialNameEl) specialNameEl.value = reservation.special_event_name ?? '';
+
   syncFreeUseUi();
+  syncSpecialEventUi();
 
   const editStatusEl = document.getElementById('newResStatus');
   if (editStatusEl && reservation.status && !Array.from(editStatusEl.options).some((o) => o.value === reservation.status)) {
@@ -1702,9 +1812,22 @@ export function initReservationsPage() {
 
   bindDateInputGuards();
 
+  const specialCheckbox = document.getElementById('newResIsSpecial');
+  const specialNameInput = document.getElementById('newResSpecialName');
+
   freeCheckbox?.addEventListener('change', () => syncFreeUseUi());
   freeCategoryInput?.addEventListener('change', updateFreeReasonRequirement);
   syncFreeUseUi();
+
+  specialCheckbox?.addEventListener('change', () => {
+    syncSpecialEventUi();
+    if (specialCheckbox.checked) specialNameInput?.focus();
+    renderAvailabilityStatus();
+  });
+  specialNameInput?.addEventListener('input', () => {
+    if (specialNameInput.value.trim()) setModalError('');
+  });
+  syncSpecialEventUi();
 
   facilityInput?.addEventListener('change', () => {
     syncDaySchedulesFromInputs();
@@ -1788,6 +1911,9 @@ export function initReservationsPage() {
 }
 
 document.addEventListener('click', (e) => {
+  // Only handle Edit buttons that belong to the Reservations table; this
+  // module is imported on every dashboard page (e.g. Users has its own Edit).
+  if (!document.getElementById('reservationsTableBody')) return;
   const editBtn = e.target.closest('.edit-btn');
   if (editBtn) {
     editReservation(editBtn.dataset.id);

@@ -90,7 +90,7 @@ export function formatDateOnly(dateStr) {
   return `${y}-${m}-${d}`;
 }
 
-export function showToast(message, type = 'info') {
+export function showToast(message, type = 'info', duration = 3200) {
   let container = document.getElementById('toastContainer');
   if (!container) {
     container = document.createElement('div');
@@ -112,5 +112,5 @@ export function showToast(message, type = 'info') {
     toast.style.transform = 'translateY(6px)';
     toast.style.transition = 'opacity 180ms ease, transform 180ms ease';
     window.setTimeout(() => toast.remove(), 200);
-  }, 3200);
+  }, duration);
 }

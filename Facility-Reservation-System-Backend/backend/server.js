@@ -60,6 +60,8 @@ async function ensureReservationColumns() {
     ['free_category', 'VARCHAR(100) NULL'],
     ['free_reason', 'VARCHAR(255) NULL'],
     ['day_schedules', 'LONGTEXT NULL'],
+    ['is_special_event', 'TINYINT(1) NOT NULL DEFAULT 0'],
+    ['special_event_name', 'VARCHAR(255) NULL'],
   ];
 
   for (const [name, definition] of required) {

@@ -71,7 +71,9 @@ CREATE TABLE IF NOT EXISTS reservations (
     total_fee        DECIMAL(10,2) NOT NULL DEFAULT 0,
     is_free          TINYINT(1) NOT NULL DEFAULT 0,
     free_category    VARCHAR(100) NULL,  -- Government Event / Public School Event / Other
-    free_reason      VARCHAR(255) NULL   -- optional details / justification for free use
+    free_reason      VARCHAR(255) NULL,  -- optional details / justification for free use
+    is_special_event TINYINT(1) NOT NULL DEFAULT 0, -- priority event (auto-moves conflicting bookings)
+    special_event_name VARCHAR(255) NULL -- user-specified name of the important event
 );
 
 -- ------------------------------------------------------------
